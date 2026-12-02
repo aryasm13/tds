@@ -25,3 +25,7 @@ GA5/04/*.json
 
 # Project 1 lives outside this repo: personal photos, classmates' uploads and a local token
 PROJECT1/
+
+# Project 2: Telegram chat exports (sign-in links, confirm codes) and attendance reports (other students' data)
+PROJECT2/telegram bot chat history/
+PROJECT2/ChatExport_*/
