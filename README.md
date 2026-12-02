@@ -18,6 +18,7 @@ Science*, cleaned up so classmates can follow along. Every student gets differen
 | [GA3](GA3/README.md) | Done | Two Render agents + face GLB, morph video, ranking |
 | GA4 | Q1 done | Q1 is the peer review of GA3 faces in the review app, so there's no code. More questions are still being released |
 | [GA5](GA5/README.md) | Done | One Vercel app (RAG + safety router), Ollama/FAISS ranking, ball tracker |
+| [Project 2](PROJECT2/README.md) | In progress | Telegram bot questions, added over time. Attendance tool ready |
 
 ## What's deployed where
 
@@ -54,10 +55,12 @@ Each assignment's README has the exact deploy steps and the environment variable
 │   ├── 04/                           Q4  incident triage agent (Render)
 │   ├── 06/ 07/                       Q6  face GLB, Q7 face morph video
 │   └── 08/                           Q8  morph ranking PDF
-└── GA5/
-    ├── 02/ 03/                       Q2  Ollama + FAISS ranking, Q3 ball tracker
-    ├── 04/                           Q4  offline tools to replay graded cases
-    └── ga5-api/                      Q1 /query and Q4 /classify in one FastAPI app (Vercel)
+├── GA5/
+│   ├── 02/ 03/                       Q2  Ollama + FAISS ranking, Q3 ball tracker
+│   ├── 04/                           Q4  offline tools to replay graded cases
+│   └── ga5-api/                      Q1 /query and Q4 /classify in one FastAPI app (Vercel)
+└── PROJECT2/
+    └── attendance.py                 Attendance: students in 15+ of 20 Meet sessions (reports stay in _private/)
 ```
 
 If you fork this repo, replace my values with yours:
