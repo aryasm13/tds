@@ -27,7 +27,8 @@ Keep the sign-in link and the confirm code private: they link the bot to your ac
 
 | Question | What it asks | Tool |
 |---|---|---|
-| Attendance | Emails of students who attended at least 15 of the 20 TDS Workshop and Course Ideation sessions (1 Oct to 1 Dec 2026), counting a session only if they stayed at least 5 minutes | [`attendance.py`](attendance.py) |
+| Attendance (0 marks, practice) | Emails of students who attended at least 15 of the 20 TDS Workshop and Course Ideation sessions (1 Oct to 1 Dec 2026), counting a session only if they stayed at least 5 minutes | [`attendance.py`](attendance.py) |
+| Participation Guess | How many `@ds.study.iitm.ac.in` students will answer it by 6 December. Closest guess scores highest; the guess can be changed 3 times a day until the deadline | None: a coordination game, so watch Discourse and update the guess close to the deadline |
 
 ## Attendance
 
