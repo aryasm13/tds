@@ -28,7 +28,34 @@ Keep the sign-in link and the confirm code private: they link the bot to your ac
 | Question | What it asks | Tool |
 |---|---|---|
 | Attendance (0 marks, practice) | Emails of students who attended at least 15 of the 20 TDS Workshop and Course Ideation sessions (1 Oct to 1 Dec 2026), counting a session only if they stayed at least 5 minutes | [`attendance.py`](attendance.py) |
-| Participation Guess | How many `@ds.study.iitm.ac.in` students will answer it by 6 December. Closest guess scores highest; the guess can be changed 3 times a day until the deadline | None: a coordination game, so watch Discourse and update the guess close to the deadline |
+| Participation Guess (1 mark) | How many `@ds.study.iitm.ac.in` students will answer it by 6 December. The mark halves for every 100 you're off. 606 answered; the median guess was 401 | None: see [Participation guesses](#participation-guesses) |
+| Form a Group (0 marks) | Make a Telegram group of 3 students, add the bot as admin, and each send `/join` there. Unlocks the group games | None: see [Group games](#group-games) |
+| Split the Marks (1 mark) | The group shares 1.5 marks as exactly 1, 0.5 and 0. Each member replies in the group with their share and a reason (max 200 characters) | None: see [Group games](#group-games) |
+| Participation Guess 2 (1 mark) | Same question, deadline 13 December. 0.25 for the last guess before a checkpoint 24 hours earlier, 0.75 for the final guess | None: see [Participation guesses](#participation-guesses) |
+
+## Participation guesses
+
+The answer is the number of study-account students who send a whole number before the deadline, so it's a
+forecast, not a calculation. What the first round taught (the course published a
+[write-up](https://files.s-anand.net/pages/tds-2026-09-p2-participation-forecast/)):
+
+- Predict the count **at the deadline**, not the count now. It only goes up, and 57% of final guesses were below
+  the number who had already answered.
+- A big share turns up on the last day: 216 of the 606 answered for the first time on the final day.
+- Community trackers only see the students who report to them, so treat them as a lower bound.
+- In round 2 the bot posts the exact count 24 hours before the deadline. Take that count and add the students
+  still to come on the last day. The 0.25 for guessing before the checkpoint pulls people in earlier than last
+  time, so expect a smaller last-day share than round 1's.
+
+## Group games
+
+- **Forming the group:** create a Telegram group with two classmates who have already linked their accounts,
+  add [@tdsiitmbot](https://t.me/tdsiitmbot) with **Add Bot as Admin** (the default rights are enough), and turn
+  off auto-delete so the game messages stay. Each of the three sends `/join`; the bot confirms at 3/3.
+- **Split the Marks:** someone has to take 0, and if the three answers aren't exactly 1, 0.5 and 0 at the
+  deadline, nobody gets anything. Agree on a rule that nobody can argue with (a random draw works), then each
+  person replies to the bot's `/open split-marks` message in the group. After that nobody changes anything: one
+  change, or answering in another group, cancels the split for all three.
 
 ## Attendance
 
