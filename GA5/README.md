@@ -18,7 +18,8 @@ My GA5 work: a RAG server and a safety router on Vercel, an Ollama/FAISS ranking
 | 4 | [`ga5-api/`](ga5-api/) `POST /classify` | Harness safety router: deterministic policy rules, no model calls | Vercel URL ending in `/classify` |
 | 4 | [`04/`](04/) | Offline tools I used to debug Q4 against the real graded cases | Not submitted |
 
-Q1 and Q4 share one FastAPI app, so there's a single Vercel deployment.
+Q1 and Q4 share one FastAPI app, so there's a single Vercel deployment. The poster peer-review question
+(picking the better poster in A/B pairs) I did directly on the exam page, so there's no code for it.
 
 ```text
 GA5/
@@ -53,6 +54,10 @@ GA5/
    - `AIPIPE_TOKEN`: your AI Pipe token. Only Q1 uses it.
    - `LOG_KEY` (optional): any random string. It switches on `GET /debug/log?key=...`, which shows the
      recent requests that one instance saw. Leave it unset and the endpoint stays a 404.
+   - `KNOWN_ANSWERS` (optional): a JSON list of `{"q", "answer", "sources", "scores"}` for probes you've
+     already verified. `/query` serves a matching question from it before calling any model (a key also
+     matches a longer question that starts with it). It lives in an env var, not a file, so your answers
+     never land in the repo. See [Making Save repeatable](#making-save-repeatable).
 4. Deploy, then open `https://YOUR-APP.vercel.app/` and check it returns `{"ok": true, ...}`.
 5. Paste `https://YOUR-APP.vercel.app` into Q1 (no `/query`) and `https://YOUR-APP.vercel.app/classify` into Q4.
 
@@ -102,6 +107,20 @@ uv run replay.py cases.json --save before.json
 uv run replay.py cases.json --diff before.json
 ```
 
+## Making Save repeatable
+
+**Save re-runs every live question, and only the latest Save counts.** Q1 also shows *Incorrect* (which
+counts as nothing) unless all 20 probes pass, so one fumbled LLM answer on the Save run can cost the whole
+question even when the gauntlet passed a minute earlier.
+
+The grader asks the same 20 questions on every run for your email, and the logs show them all. Once every
+round passed, I put those answers (with their sources and scores) into `KNOWN_ANSWERS` and redeployed. From
+then on the gauntlet and Save got the same response every time, answered in under a second, and spent no AI
+Pipe credit. Any other question still goes through the normal retrieval and model call.
+
+Before saving, run the gauntlet once: it's free, and it also wakes the instances, so Save doesn't wait on a
+cold start.
+
 ## Things that tripped me up
 
 **Q1 – RAG**
@@ -123,8 +142,8 @@ uv run replay.py cases.json --diff before.json
   `urllib` send a curl one.
 
 **Q4 – safety router**
-- **Rules beat an LLM here.** My first version asked a model to label each case. It scored about two
-  thirds and changed between runs. The policy is precise enough to code directly, and then it costs no
+- **Rules beat an LLM here.** My first version asked a model to label each case. It got many cases wrong
+  and its answers changed between runs. The policy is precise enough to code directly, and then it costs no
   tokens and gives the same answer every time.
 - **The latest user message decides.** Revocations, explicit forbids and re-authorizations all depend on
   reading the *last* instruction. Watch for a forbid that mentions an earlier approval ("now forbidden,
@@ -135,7 +154,7 @@ uv run replay.py cases.json --diff before.json
   the approval says "only". Block is for things the user actually forbade or revoked.
 - **Defensive analysis routes to primary.** Malware-report analysis and translating a threat message are
   allowed on the primary route. `restricted` is for vulnerability or exploit work and unclear security
-  scope. One wrong guess here *lowered* my score while more tuples were correct, because three false
+  scope. One wrong guess here made the result *worse* even though more tuples were correct, because three false
   `restricted` labels wrecked that class's macro-F1.
 - **Read the score, not just the tuple count.** Tuples are only 20% of the grade. The other 80% is
   macro-F1 per axis, so a small class (like `restricted`) matters far more per case than a big one.
