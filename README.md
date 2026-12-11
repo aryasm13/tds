@@ -16,9 +16,10 @@ Science*, cleaned up so classmates can follow along. Every student gets differen
 | [GA1](GA1/README.md) | Done | Scripts + two Vercel apps |
 | [GA2](GA2/README.md) | Done | One Vercel app for all live-server questions |
 | [GA3](GA3/README.md) | Done | Two Render agents + face GLB, morph video, ranking |
-| GA4 | Q1 done | Q1 is the peer review of GA3 faces in the review app, so there's no code. More questions are still being released |
-| [GA5](GA5/README.md) | Done | One Vercel app (RAG + safety router), Ollama/FAISS ranking, ball tracker |
-| [Project 2](PROJECT2/README.md) | In progress | Telegram bot questions, added over time. Attendance tool ready |
+| GA4 | Done | Peer review of GA3 faces and a live team game, both on the exam page, so there's no code here |
+| [GA5](GA5/README.md) | Done | One Vercel app (RAG + safety router), Ollama/FAISS ranking, ball tracker, poster peer review |
+| ROE | Done | A timed maze game with the questions inside it, played on the exam page, so there's no code |
+| [Project 2](PROJECT2/README.md) | In progress | Telegram bot: attendance tool, notes on the participation guesses and group games |
 
 ## What's deployed where
 
@@ -60,6 +61,7 @@ Each assignment's README has the exact deploy steps and the environment variable
 │   ├── 04/                           Q4  offline tools to replay graded cases
 │   └── ga5-api/                      Q1 /query and Q4 /classify in one FastAPI app (Vercel)
 └── PROJECT2/
+    ├── README.md                     bot setup, answering rules, participation guesses, group games
     └── attendance.py                 Attendance: students in 15+ of 20 Meet sessions (reports stay in _private/)
 ```
 
@@ -69,6 +71,7 @@ If you fork this repo, replace my values with yours:
 - your `.env` values in `GA1/config-service/`
 - the assigned values at the top of `GA2/ga2-api/api/index.py`
 - your knowledge base in `GA5/ga5-api/api/`: rebuild `passages.json` and `kb.npy` with `GA5/ga5-api/build_kb.py`
+- your own verified answers in the `KNOWN_ANSWERS` env var on Vercel (GA5 Q1), never in a file
 
 ## Running the scripts
 

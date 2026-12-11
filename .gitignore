@@ -29,3 +29,6 @@ PROJECT1/
 # Project 2: Telegram chat exports (sign-in links, confirm codes) and attendance reports (other students' data)
 PROJECT2/telegram bot chat history/
 PROJECT2/ChatExport_*/
+
+# ROE download (exam material, not code)
+roe/
