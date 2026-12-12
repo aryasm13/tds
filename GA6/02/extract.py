@@ -238,6 +238,7 @@ class Capture:
         return self.budget - (time.monotonic() - self.t0)
 
     def note(self, msg: str) -> None:
+        msg = re.sub(r"\?[^\s'\"]*", "?...", msg)  # URLs carry the email and quizSign in their query
         self.events.append(f"{time.monotonic() - self.t0:6.1f}s {msg}")
         print(f"  [capture {time.monotonic() - self.t0:5.1f}s] {msg}", flush=True)
 
@@ -547,7 +548,7 @@ class Capture:
             page.on("pageerror", lambda e: self.console.append({"type": "pageerror", "text": str(e)[:2000]}))
 
             resp = await page.goto(self.url, wait_until="domcontentloaded", timeout=60000)
-            self.note(f"loaded HTTP {resp.status if resp else '?'} {page.url[:60]}")
+            self.note(f"loaded HTTP {resp.status if resp else '?'} {urllib.parse.urlparse(page.url).path}")
             ctype = (resp.headers.get("content-type", "") if resp else "")
             if resp and "json" in ctype:
                 try:

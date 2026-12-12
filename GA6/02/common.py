@@ -14,6 +14,7 @@ import datetime as dt
 import json
 import os
 import pathlib
+import re
 import shutil
 import sys
 import urllib.parse
@@ -32,6 +33,7 @@ UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
 DEFAULT_REPORT_REPO = "aryasm13/tds-ga6-night-chart"
+GA6_END = dt.datetime(2026, 12, 21, 0, 0, tzinfo=IST)  # GA6 closes Sun 20 Dec 2026, 23:59:59 IST
 
 
 class AuthError(RuntimeError):
@@ -39,6 +41,13 @@ class AuthError(RuntimeError):
 
 
 def load_config() -> dict:
+    """_private/config.json, or the NIGHT_CHART_EMAIL / NIGHT_CHART_QUIZSIGN env vars (GitHub Actions secrets)."""
+    if os.environ.get("NIGHT_CHART_EMAIL") and os.environ.get("NIGHT_CHART_QUIZSIGN"):
+        return {
+            "email": os.environ["NIGHT_CHART_EMAIL"].strip(),
+            "quizSign": os.environ["NIGHT_CHART_QUIZSIGN"].strip(),
+            "report_repo": os.environ.get("NIGHT_CHART_REPORT_REPO") or DEFAULT_REPORT_REPO,
+        }
     if not CONFIG_PATH.exists():
         sys.exit(f"Missing {CONFIG_PATH}. Export it from the exam page first (see README.md).")
     cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
@@ -56,9 +65,10 @@ def secrets(cfg: dict) -> list[str]:
 
 
 def redact(text: str, cfg: dict | None) -> str:
-    if not cfg or not isinstance(text, str):
+    if not isinstance(text, str):
         return text
-    for s in secrets(cfg):
+    text = re.sub(r"(email|quizSign)=[^&\s'\"]*", r"\1=<redacted>", text)  # even partial or truncated ones
+    for s in secrets(cfg) if cfg else []:
         text = text.replace(s, "<redacted>")
     return text
 
