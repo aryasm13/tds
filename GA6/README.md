@@ -22,7 +22,8 @@ because the grader wants `report.json`, `README.md` and `extract.txt` together a
 ```text
 GA6/02/
 ├── watch.py           polls the question every 30 s; runs solve.py when a chart opens; keeps Windows awake
-├── start_watch.bat    double-click to start the watcher
+├── start_watch.bat    double-click to start the watcher (runs setup.py the first time)
+├── setup.py           moves the downloaded sign-in into _private/, checks it, sets the Actions secrets
 ├── solve.py           one open window: capture -> candidates -> publish -> grade -> Claude Code fallback
 ├── extract.py         Playwright capture: hover sweeps, slow pass, keyboard, pager/select controls
 ├── hooks.js           injected before the page's scripts: logs canvas text, tooltip DOM changes, decoded data
@@ -58,9 +59,8 @@ date code. Missing or wrong dates score zero, and you can resubmit while the win
    (()=>{const u=JSON.parse(localStorage.getItem('user'));const b=new Blob([JSON.stringify({email:u.email,quizSign:u.quizSign},null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='ga6-night-chart-config.json';a.click()})()
    ```
 
-   Move the downloaded file to `GA6/02/_private/config.json`. `_private/` is git-ignored. The file signs you
-   in, so never commit or share it. Optionally add `"report_repo": "you/your-repo"` (the default is mine).
-2. **Install** Playwright and sign in to GitHub:
+   It downloads `ga6-night-chart-config.json`. The file signs you in, so never commit or share it.
+2. **Install** Playwright and sign in to GitHub (once):
 
    ```bash
    pip install playwright requests
@@ -68,9 +68,23 @@ date code. Missing or wrong dates score zero, and you can resubmit while the win
    gh auth login
    ```
 
-3. **Check** that your sign-in works and see past windows: `python watch.py --once`.
-4. **Start** the watcher (double-click `start_watch.bat`, or `python watch.py`) and leave the window open.
-   It stops by itself once your best score is 1.
+3. **Double-click `start_watch.bat`.** The first time, it runs `setup.py`, which:
+   - moves the download to `_private/config.json` (git-ignored)
+   - checks the sign-in against the exam server and prints any past chart windows
+   - stores the sign-in as Actions secrets on the report repo and starts the backup watcher there
+
+   Then it starts watching. Leave the window open. It stops by itself once your best score is 1.
+   If you fork this, set `"report_repo": "you/your-repo"` in the config and copy the workflow below.
+4. `python watch.py --once` shows the current status and past windows at any time.
+
+### The GitHub Actions backup
+
+[`.github/workflows/watch.yml`](https://github.com/aryasm13/tds-ga6-night-chart/blob/main/.github/workflows/watch.yml)
+in the report repo runs the same watcher on GitHub's servers in case the laptop sleeps. It uses the secrets
+`NIGHT_CHART_EMAIL` and `NIGHT_CHART_QUIZSIGN` and skips the AI fallback. Each run lasts about 5h45m, and the
+schedule keeps one more run queued behind it. It gives the laptop a one-minute head start on each window
+and stops once the best score is 1 or GA6 closes. Every logged URL has its `email=` and `quizSign=` stripped,
+because Actions logs on a public repo are public.
 
 ### Before you sleep
 
