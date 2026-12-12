@@ -174,8 +174,9 @@ def init_repo(cfg: dict) -> str:
     for name, text in files.items():
         (REPO_DIR / name).write_text(text, encoding="utf-8", newline="\n")
     git("add", *files)
+    first = not git("rev-parse", "--verify", "--quiet", "HEAD", check=False)
     if git("status", "--porcelain"):
-        git("commit", "--quiet", "-m", "Explain the night chart agent and add the extraction code")
+        git("commit", "--quiet", "-m", "Explain the night chart agent and add the extraction code" if first else "Refresh the README and extraction code")
     branch = git("symbolic-ref", "--short", "HEAD", check=False) or "main"
     _run(["git", "push", "--quiet", "-u", "origin", branch], cwd=REPO_DIR)
     return f"https://github.com/{slug}"
