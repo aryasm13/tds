@@ -12,6 +12,7 @@ The repo is created with `gh` on first use and cloned into _private/report-repo 
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -21,7 +22,8 @@ import requests
 
 from common import HERE, PRIVATE, UA, log, secrets, stamp
 
-REPO_DIR = PRIVATE / "report-repo"
+# On GitHub Actions the workflow checks the report repo out itself and points REPORT_REPO_DIR at it.
+REPO_DIR = pathlib.Path(os.environ["REPORT_REPO_DIR"]) if os.environ.get("REPORT_REPO_DIR") else PRIVATE / "report-repo"
 EXTRACT_FILES = ["agent_prompt.md", "watch.py", "solve.py", "extract.py", "hooks.js", "introspect.js", "parse.py", "publish.py", "submit_report.py", "common.py"]
 TOKEN_RE = re.compile(r"quizSign=[A-Za-z0-9._~%+/=-]{12,}")
 
@@ -72,7 +74,11 @@ def readme(report: dict | None, note: str) -> str:
         "5. `publish.py` commits `report.json` here and the permalink is submitted. If a value is still wrong, a",
         "   Claude Code agent takes over with the captures and the grader's feedback (`agent_prompt.md`).",
         "",
-        "`extract.txt` holds the full extraction code and the agent instructions for this commit.",
+        "In case the laptop is asleep, `.github/workflows/watch.yml` runs the same watcher on GitHub Actions",
+        "(without the AI fallback) and gives the laptop a one-minute head start on each window.",
+        "",
+        "`extract.txt` holds the full extraction code and the agent instructions for this commit. The code lives",
+        "in [aryasm13/tds](https://github.com/aryasm13/tds/tree/main/GA6/02).",
         "",
     ]
     if report:

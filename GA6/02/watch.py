@@ -4,6 +4,11 @@
     python watch.py --once     print the current status and chart history, then exit
     python watch.py --keep     keep watching even after full marks
 
+On GitHub Actions (the backup watcher) it runs as
+    python watch.py --no-agent --max-seconds 20700 --head-start 60
+so it hands over to the next queued run before the 6-hour job limit and gives the laptop a minute's
+head start on each window.
+
 While it runs, Windows is asked not to sleep (lid-close and power-button sleep still apply), and
 _private/heartbeat.json shows the last poll. Everything is logged to _private/watch.log.
 """
@@ -19,7 +24,7 @@ import subprocess
 import sys
 import time
 
-from common import HERE, PRIVATE, AuthError, get_status, load_config, log, parse_deadline, seconds_left, set_log_config, stamp, write_json
+from common import GA6_END, HERE, PRIVATE, AuthError, get_status, load_config, log, now_ist, parse_deadline, redact, seconds_left, set_log_config, stamp, write_json
 
 ES_CONTINUOUS = 0x80000000
 ES_SYSTEM_REQUIRED = 0x00000001
@@ -55,10 +60,25 @@ def main() -> None:
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--interval", type=float, default=30.0)
+    ap.add_argument("--no-agent", action="store_true", help="never start the Claude Code fallback")
+    ap.add_argument("--max-seconds", type=float, default=0, help="exit after this long when idle (0 = never)")
+    ap.add_argument("--head-start", type=float, default=0, help="wait this long after a window opens before solving")
+    ap.add_argument("--needed", action="store_true", help="print todo=true/false (for GitHub Actions) and exit")
     args = ap.parse_args()
 
     cfg = load_config()
     set_log_config(cfg)
+    if args.needed:
+        todo = now_ist() < GA6_END
+        try:
+            todo = todo and float(get_status(cfg).get("score") or 0) < 1
+        except AuthError as exc:
+            print(f"sign-in rejected: {redact(str(exc), cfg)}", file=sys.stderr)
+            todo = False
+        except Exception as exc:  # a network blip shouldn't skip a whole run
+            print(f"status check failed: {redact(str(exc), cfg)}", file=sys.stderr)
+        print(f"todo={'true' if todo else 'false'}")
+        return
     if args.once:
         st = get_status(cfg)
         print(describe(st))
@@ -69,11 +89,19 @@ def main() -> None:
 
     log(f"watcher started (every {args.interval:.0f}s). Keep this window open and the laptop awake and online.")
     runs = collections.Counter()
+    first_seen: dict[str, float] = {}
     last = None
     auth_failures = 0
+    began = time.monotonic()
     while True:
         keep_awake()
         started = time.monotonic()
+        if args.max_seconds and started - began > args.max_seconds:
+            log("time limit reached; exiting so the next run can take over")
+            break
+        if now_ist() > GA6_END:
+            log("GA6 has closed; stopping")
+            break
         try:
             st = get_status(cfg)
             auth_failures = 0
@@ -104,12 +132,18 @@ def main() -> None:
             deadline = parse_deadline(st)
             window = str(st.get("deadline"))
             left = seconds_left(deadline)
-            if runs[window] < MAX_RUNS_PER_WINDOW and left > 60:
+            first_seen.setdefault(window, time.monotonic())
+            waited = time.monotonic() - first_seen[window]
+            if waited < args.head_start:
+                log(f"chart open; waiting {args.head_start - waited:.0f}s more before solving (head start for the other watcher)")
+            elif runs[window] < MAX_RUNS_PER_WINDOW and left > 60:
                 runs[window] += 1
                 log(f"chart open: solving (attempt {runs[window]} for this window, {left:.0f}s left)")
                 cmd = [sys.executable, str(HERE / "solve.py")]
                 if deadline:
                     cmd += ["--deadline", deadline.isoformat()]
+                if args.no_agent:
+                    cmd.append("--no-agent")
                 try:
                     subprocess.run(cmd, cwd=HERE, timeout=max(120, left + 90))
                 except subprocess.TimeoutExpired:
