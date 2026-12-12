@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Revenue trend</title>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<style>body{font-family:sans-serif;margin:20px} #tip{position:absolute;pointer-events:none;opacity:0;background:#222;color:#fff;padding:6px;border-radius:4px;font-size:13px}</style></head>
+<body><h2>Revenue trend</h2><p class="sub">Assignment: NC-D3-7781 · hover the points</p>
+<svg id="chart" width="900" height="420"></svg><div id="tip"></div>
+<script>
+fetch("d3-data.txt").then((r) => r.text()).then((t) => {
+  const data = JSON.parse(atob(t.split("").reverse().join("")));
+  const svg = d3.select("#chart"), m = { l: 60, r: 20, t: 20, b: 40 }, W = 900 - m.l - m.r, H = 420 - m.t - m.b;
+  const g = svg.append("g").attr("transform", `translate(${m.l},${m.t})`);
+  const x = d3.scalePoint().domain(data.map((d) => d.d)).range([0, W]).padding(0.5);
+  const y = d3.scaleLinear().domain([0, d3.max(data, (d) => d.r) * 1.1]).range([H, 0]);
+  g.append("g").attr("transform", `translate(0,${H})`).call(d3.axisBottom(x).tickValues(data.map((d) => d.d).filter((_, i) => i % 3 === 0)));
+  g.append("g").call(d3.axisLeft(y).ticks(5).tickFormat((v) => "$" + v / 1000 + "k"));
+  g.append("path").datum(data).attr("fill", "none").attr("stroke", "#4e79a7").attr("stroke-width", 2).attr("d", d3.line().x((d) => x(d.d)).y((d) => y(d.r)));
+  const tip = d3.select("#tip");
+  g.selectAll("circle").data(data).join("circle").attr("cx", (d) => x(d.d)).attr("cy", (d) => y(d.r)).attr("r", 5).attr("fill", "#4e79a7")
+    .on("mouseover", (ev, d) => tip.style("opacity", 1).html(`<strong>${d.d}</strong><br>Revenue <span>$${d.r.toLocaleString("en-US")}</span><br>Cost $${d.c.toLocaleString("en-US")}`).style("left", ev.pageX + 12 + "px").style("top", ev.pageY - 10 + "px"))
+    .on("mouseout", () => tip.style("opacity", 0));
+});
+</script></body></html>

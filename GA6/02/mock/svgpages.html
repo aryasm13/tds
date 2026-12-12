@@ -1,0 +1,19 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Revenue by day</title>
+<script type="application/json" id="cache">{"assignment": "NC-SVG-0000", "values": {"D01": 70844, "D02": 86571, "D03": 49707, "D04": 72153, "D05": 76056, "D06": 57013, "D07": 12787, "D08": 63767, "D09": 95016, "D10": 67979, "D11": 27299, "D12": 87501, "D13": 30088, "D14": 92416, "D15": 39684, "D16": 60280, "D17": 88549, "D18": 93690, "D19": 37762, "D20": 23651, "D21": 18338, "D22": 63653, "D23": 49982, "D24": 20993, "D25": 51275, "D26": 56001, "D27": 68034, "D28": 29443, "D29": 14733, "D30": 93251}}</script></head>
+<body style="font-family:sans-serif;margin:20px"><h2>Revenue by day</h2><p>Assignment ID: NC-SVG-5550</p>
+<svg id="s" width="820" height="400"></svg><div><button id="prev">‹ Prev</button> <span id="pg"></span> <button id="next">Next ›</button></div>
+<script>
+const codes = ["D01", "D02", "D03", "D04", "D05", "D06", "D07", "D08", "D09", "D10", "D11", "D12", "D13", "D14", "D15", "D16", "D17", "D18", "D19", "D20", "D21", "D22", "D23", "D24", "D25", "D26", "D27", "D28", "D29", "D30"], rev = [214039, 261220, 150628, 217966, 229675, 172546, 39868, 192808, 286555, 205444, 83404, 264010, 91771, 278755, 120559, 182347, 267154, 282577, 114793, 72460, 56521, 192466, 151453, 64486, 155332, 169510, 205609, 89836, 45706, 281260].map((v) => (v - 7) / 3);
+let page = 0;
+function render() {
+  const s = document.getElementById("s"), slice = codes.slice(page * 10, page * 10 + 10), max = 110000;
+  s.innerHTML = slice.map((c, i) => {
+    const v = rev[page * 10 + i], h = v / max * 320, x = 60 + i * 74;
+    return `<rect x="${x}" y="${350 - h}" width="50" height="${h}" fill="#59a14f" data-value="${v + 900}"><title>${c}: $${v.toLocaleString("en-US")}</title></rect><text x="${x + 25}" y="372" text-anchor="middle" font-size="12">${c}</text>`;
+  }).join("");
+  document.getElementById("pg").textContent = `Page ${page + 1} of 3`;
+}
+document.getElementById("next").onclick = () => { if (page < 2) { page++; render(); } };
+document.getElementById("prev").onclick = () => { if (page > 0) { page--; render(); } };
+render();
+</script></body></html>

@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Revenue</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>body{font-family:sans-serif;margin:20px} #wrap{width:760px;height:420px} .cache{display:none}</style></head>
+<body><h1>Daily revenue</h1>
+<div id="wrap"><canvas id="c"></canvas></div>
+<table class="cache"><tr><th>Date</th><th>Revenue</th></tr><tr><td>D01</td><td>$44,515</td></tr><tr><td>D02</td><td>$48,982</td></tr><tr><td>D03</td><td>$46,417</td></tr><tr><td>D04</td><td>$22,134</td></tr><tr><td>D05</td><td>$29,739</td></tr><tr><td>D06</td><td>$93,847</td></tr><tr><td>D07</td><td>$72,960</td></tr><tr><td>D08</td><td>$92,819</td></tr><tr><td>D09</td><td>$80,078</td></tr><tr><td>D10</td><td>$89,968</td></tr><tr><td>D11</td><td>$94,090</td></tr><tr><td>D12</td><td>$10,844</td></tr><tr><td>D13</td><td>$20,022</td></tr><tr><td>D14</td><td>$26,261</td></tr><tr><td>D15</td><td>$57,149</td></tr><tr><td>D16</td><td>$69,973</td></tr><tr><td>D17</td><td>$39,507</td></tr><tr><td>D18</td><td>$73,666</td></tr><tr><td>D19</td><td>$58,450</td></tr><tr><td>D20</td><td>$47,745</td></tr><tr><td>D21</td><td>$85,568</td></tr><tr><td>D22</td><td>$21,976</td></tr><tr><td>D23</td><td>$75,838</td></tr><tr><td>D24</td><td>$65,921</td></tr><tr><td>D25</td><td>$81,071</td></tr><tr><td>D26</td><td>$73,514</td></tr><tr><td>D27</td><td>$65,908</td></tr><tr><td>D28</td><td>$95,612</td></tr><tr><td>D29</td><td>$44,109</td></tr><tr><td>D30</td><td>$52,645</td></tr></table>
+<script>
+const raw = atob("IXg2eGB6AXgeamt4dnp4HmpoeHZ6eB5qaXh2engeam54dnp4HmpveHZ6eB5qbHh2engeam14dnp4HmpieHZ6eB5qY3h2engea2p4dnp4HmtreHZ6eB5raHh2engea2l4dnp4HmtueHZ6eB5rb3h2engea2x4dnp4HmtteHZ6eB5rYnh2engea2N4dnp4HmhqeHZ6eB5oa3h2engeaGh4dnp4HmhpeHZ6eB5obnh2engeaG94dnp4HmhseHZ6eB5obXh2engeaGJ4dnp4HmhjeHZ6eB5pangHdnp4KHhgegFuaW5qbnZ6bm1ibWt2em5vaWpsdnpoa2poaXZ6aGJsaGJ2emNobWlsdnpta2JuY3Z6Y2ttamJ2em1iY2xtdnpiYmJvbXZ6Y2hjbWN2emNtaWl2emtiY2trdnpob2tvanZ6b2xqaWJ2emxiYmxodnppYmljbHZ6bWhvb292em9taWljdnpubGxpbnZ6Ym5ub212emhqYmxvdnptbm1obXZ6bG5ia2p2em1jY2xqdnptaG5qaXZ6bG5tY212emNub2prdnpuaGNjYnZ6b2tvaW4Hdnp4OXhgegFoaWliaXZ6Y2hrb3Z6YmNvaXZ6aWNsb2h2emtubWtqdnptaWludnpob25tanZ6aG1sb2N2emtrbmhqdnpraGliaHZ6a2JsbGl2emlpY2x2emNtaWJ2emliamp2emNtaml2emhqam5vdnpramxuaHZ6a2lvbGt2emhjbG9idnppam1taHZ6aGpqYmh2emlsbmpudnppbWtjYnZ6aWJqbGJ2em9ub2x2emhvbWNjdnpra2NvaHZ6aGxqb2t2emtjaGNsdnpoamxqbwcn"); let s = ""; for (let i = 0; i < raw.length; i++) s += String.fromCharCode(raw.charCodeAt(i) ^ 90);
+const d = JSON.parse(s);
+new Chart(document.getElementById("c"), {
+  type: "bar",
+  data: { labels: d.l, datasets: [{ label: "Revenue", data: d.r, backgroundColor: "#4e79a7" }, { label: "Cost", data: d.c, backgroundColor: "#f28e2b" }] },
+  options: { responsive: true, maintainAspectRatio: false, animation: false,
+    plugins: { title: { display: true, text: "Assignment NC-CJS-4821" },
+      tooltip: { callbacks: { label: (ctx) => ctx.dataset.label + ": $" + ctx.parsed.y.toLocaleString("en-US") } } },
+    scales: { y: { ticks: { callback: (v) => "$" + v / 1000 + "k" } } } }
+});
+</script></body></html>

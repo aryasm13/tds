@@ -1,0 +1,37 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Chart</title></head>
+<body style="font-family:sans-serif;margin:20px"><div id="host"></div>
+<script>
+(() => {
+  const host = document.getElementById("host");
+  const root = host.attachShadow({ mode: "closed" });
+  root.innerHTML = '<canvas width="900" height="440" style="width:900px;height:440px;border:1px solid #ccc"></canvas>';
+  const cv = root.querySelector("canvas"), ctx = cv.getContext("2d");
+  const mask = "NC".charCodeAt(0) * 0 + 12059;
+  const enc = [749, 40217, 56571, 63823, 45931, 82087, 62703, 73159, 86483, 78318, 35360, 4065, 40093, 45326, 90697, 45880, 98035, 7630, 92233, 49013, 20957, 1184, 96803, 62867, 37192, 66729, 71660, 41020], ord = [432, 339, 545, 190, 653, 371, 919, 718, 496, 472, 260, 316, 435, 358, 323, 653, 397, 314, 805, 591, 987, 505, 616, 307, 572, 946, 943, 389];
+  const data = enc.map((v, i) => ({ code: "D" + String(i + 1).padStart(2, "0"), rev: v ^ mask, orders: ord[i] }));
+  const L = 70, R = 880, T = 60, B = 380, max = Math.max(...data.map((d) => d.rev)) * 1.1;
+  const px = (i) => L + (i + 0.5) * (R - L) / data.length, py = (v) => B - (v / max) * (B - T);
+  function draw(h) {
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = "#111"; ctx.font = "bold 16px sans-serif"; ctx.fillText("ID: NC-CV-1234", L, 30);
+    ctx.font = "11px sans-serif"; ctx.fillStyle = "#555";
+    for (let k = 0; k <= 4; k++) { const v = max * k / 4; ctx.fillText("$" + Math.round(v / 1000) + "k", 20, py(v) + 4); }
+    data.forEach((d, i) => { if (i % 2 === 0) ctx.fillText(d.code, px(i) - 10, B + 18); });
+    ctx.strokeStyle = "#4e79a7"; ctx.lineWidth = 2; ctx.beginPath();
+    data.forEach((d, i) => (i ? ctx.lineTo(px(i), py(d.rev)) : ctx.moveTo(px(i), py(d.rev)))); ctx.stroke();
+    if (h >= 0) {
+      const d = data[h], x = Math.min(px(h) + 10, 760), y = Math.max(py(d.rev) - 60, 50);
+      ctx.fillStyle = "rgba(0,0,0,.8)"; ctx.fillRect(x, y, 130, 56);
+      ctx.fillStyle = "#fff"; ctx.font = "12px sans-serif";
+      ctx.fillText(d.code, x + 8, y + 16); ctx.fillText("Revenue $" + d.rev.toLocaleString("en-US"), x + 8, y + 32); ctx.fillText("Orders " + d.orders, x + 8, y + 48);
+    }
+  }
+  cv.addEventListener("mousemove", (e) => {
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left, step = (R - L) / data.length;
+    const i = Math.floor((x - L) / step);
+    draw(i >= 0 && i < data.length ? i : -1);
+  });
+  cv.addEventListener("mouseleave", () => draw(-1));
+  draw(-1);
+})();
+</script></body></html>
