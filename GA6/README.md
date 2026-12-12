@@ -1,0 +1,128 @@
+# GA6 – Tools in Data Science (Sep 2026)
+
+My GA6 work: an unattended agent for "The chart without a CSV", the question that opens at odd hours for a
+short time and wants the exact revenue behind an interactive chart.
+
+> This is my personal repo and it's **not affiliated with or endorsed by IIT Madras**.
+
+- Your chart, assignment ID and values differ from mine, so use this to understand the approach and run it
+  with your own sign-in. None of my answers are in this repo.
+- LLMs and discussing with friends are allowed in this course, but do your own submission.
+
+## What's in here
+
+| Q | Folder | What it is | Submitted as |
+|---|--------|------------|--------------|
+| 1 | – | Funny Singing Review: pick the funnier ROE recording in 8 pairs, on the exam page | Synced automatically |
+| 2 | [`02/`](02/) | Watcher + browser extraction + publisher for the night chart, with a Claude Code fallback | GitHub permalink to `report.json` |
+
+The reports themselves go to a separate public repo, [aryasm13/tds-ga6-night-chart](https://github.com/aryasm13/tds-ga6-night-chart),
+because the grader wants `report.json`, `README.md` and `extract.txt` together at one commit.
+
+```text
+GA6/02/
+├── watch.py           polls the question every 30 s; runs solve.py when a chart opens; keeps Windows awake
+├── start_watch.bat    double-click to start the watcher
+├── solve.py           one open window: capture -> candidates -> publish -> grade -> Claude Code fallback
+├── extract.py         Playwright capture: hover sweeps, slow pass, keyboard, pager/select controls
+├── hooks.js           injected before the page's scripts: logs canvas text, tooltip DOM changes, decoded data
+├── introspect.js      DOM (shadow roots too), visible text, Chart.js/ECharts/Plotly/Highcharts/D3/React data
+├── parse.py           pairs date codes with revenue and votes across sources
+├── publish.py         commits report.json + README.md + extract.txt and returns the commit permalink
+├── submit_report.py   publish one report and grade it (the fallback agent uses this too)
+├── agent_prompt.md    instructions for the Claude Code fallback agent
+├── common.py          config, exam endpoints, logging that hides the email and token
+└── mock/              four adversarial mock charts and a test runner
+```
+
+## How the question works
+
+The exam page's code (`exam-tds-2026-09-ga6.js`) shows three endpoints, all signed with your email and the
+`quizSign` the exam site keeps in `localStorage`:
+
+| Endpoint | What it does |
+|---|---|
+| `GET /night-chart-status` | `{active, deadline, score, history}`. The page polls it every 30 s. |
+| `GET /questionData?...&questionId=q-night-chart-server` | The interactive chart (the "Open your chart" link) |
+| `POST /night-chart-submit {email, quizSign, url}` | Grades a permalink: `{correct, total, score}`. Your best score is kept. |
+
+The report is `{"assignment": "ID on the chart", "values": {"D01": 12345, ...}}` with whole-dollar revenue per
+date code. Missing or wrong dates score zero, and you can resubmit while the window is open.
+
+## Setting it up
+
+1. **Export your sign-in.** Open GA6 in Chrome, press F12 → Console (type `allow pasting` if Chrome asks),
+   paste this and press Enter:
+
+   ```js
+   (()=>{const u=JSON.parse(localStorage.getItem('user'));const b=new Blob([JSON.stringify({email:u.email,quizSign:u.quizSign},null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='ga6-night-chart-config.json';a.click()})()
+   ```
+
+   Move the downloaded file to `GA6/02/_private/config.json`. `_private/` is git-ignored. The file signs you
+   in, so never commit or share it. Optionally add `"report_repo": "you/your-repo"` (the default is mine).
+2. **Install** Playwright and sign in to GitHub:
+
+   ```bash
+   pip install playwright requests
+   python -m playwright install chromium   # optional: it falls back to Edge
+   gh auth login
+   ```
+
+3. **Check** that your sign-in works and see past windows: `python watch.py --once`.
+4. **Start** the watcher (double-click `start_watch.bat`, or `python watch.py`) and leave the window open.
+   It stops by itself once your best score is 1.
+
+### Before you sleep
+
+- Plug the laptop in and keep it online. Leave the lid open, or set "When I close the lid" to **Do nothing**.
+- The watcher keeps Windows from idle sleep while it runs, but it can't stop lid-close or Start-menu sleep.
+- Check `_private/watch.log` in the morning. When it's done, open GA6 and click **Save** once to be safe.
+
+## How the agent finds exact values
+
+1. `hooks.js` is injected into every frame before the page's own scripts. It wraps `fillText`/`strokeText`
+   (canvas tooltips), watches DOM changes including closed shadow roots (forced open), and records what
+   the page decodes at runtime (`JSON.parse`, `atob`, `TextDecoder`, `crypto.subtle.decrypt`, `fetch`
+   bodies, worker messages). Each entry carries a counter of mouse events, so text that appears after one
+   mouse position is grouped together.
+2. `extract.py` sweeps each chart:
+   - a row just above the x axis (it crosses every bar), then a few more rows
+   - vertical passes through every axis label (catches points at any height)
+   - a hover on every mark's centre
+   - a slow, dwelling pass for any date code still missing, then the keyboard (Tab and arrow keys)
+   - a click through pager, select and range controls, re-sweeping after each one
+
+   It stops early once every code in the numbered range (D01…Dnn) has a value.
+3. `parse.py` pairs each date code with the revenue figure in its tooltip, preferring the line that says
+   *revenue* over cost, orders or percentages. It also mines chart-library data, D3/React bound data,
+   network bodies and DOM labels, then votes per date code. Tooltips weigh most because they're what a
+   person reading the chart sees, and hidden tables or JSON can be decoys.
+4. `solve.py` publishes the best candidate and grades it. If it's not perfect it tries the other candidates
+   (and the next assignment-ID guess if the first scores zero). If it's still not perfect, it hands the
+   captures and the grader's feedback to Claude Code (`claude -p` with `agent_prompt.md`, capped at $8).
+
+## Testing on mock charts
+
+```bash
+cd GA6/02
+python mock/make_mocks.py
+python mock/test_mocks.py
+```
+
+The four mocks: Chart.js with canvas tooltips and a decoy table, D3 with an HTML tooltip, a hand-drawn canvas
+in a closed shadow root, and paged SVG bars with native `<title>` tooltips plus a decoy JSON block. All four
+come out exact, with the right assignment ID.
+
+## Things that tripped me up
+
+- **The browser delivers only ~60 mouse events a second.** Chrome lines trusted input up with frames
+  (16.6 ms per move with or without my hooks, and no flag changed it). Brute-force grids took minutes, so the
+  sweep goes where tooltips are (axis row, label columns, mark centres) and stops when the series is complete.
+- **My own probe looked like a tooltip.** `introspect.js` briefly adds a hidden iframe to compare globals, and
+  the mutation hook logged the whole page's text as a "tooltip". Page-level (`HTML`/`BODY`) changes are
+  ignored now.
+- **Decoy IDs.** A hidden JSON block with an `assignment` key outscored the ID printed on the page. Visible
+  text now dominates, and JSON keys only break ties.
+- **Codes inside IDs.** `D3` inside `NC-D3-7781` was read as date code D3 with revenue −7781. Codes must
+  stand alone now, and negative numbers are never revenue.
+- **"Next ›"** didn't match a whole-label regex for pager buttons. It matches words and arrows now.
