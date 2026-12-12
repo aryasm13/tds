@@ -32,3 +32,6 @@ PROJECT2/ChatExport_*/
 
 # ROE download (exam material, not code)
 roe/
+
+# GA6: mock chart test outputs
+GA6/02/mock/_out/
