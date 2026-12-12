@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Weekly view</title>
+<style>body{font-family:sans-serif;margin:20px} .chart{display:flex;align-items:flex-end;gap:14px;height:320px;width:700px;border-bottom:1px solid #999;padding:10px}
+.col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%} .bar{width:60px;background:#e15759;cursor:pointer} #detail{margin-top:12px;font-weight:bold;min-height:1.2em}</style></head>
+<body><h2>Weekly revenue</h2><button id="go">Load chart</button><div id="app"></div>
+<script>
+const codes = ["D01", "D02", "D03", "D04", "D05", "D06", "D07", "D08", "D09", "D10", "D11", "D12", "D13", "D14", "D15", "D16", "D17", "D18", "D19", "D20", "D21"], rv = [80666, 70934, 91255, 17225, 21026, 69406, 75670, 48315, 56283, 15697, 10654, 85569, 89980, 96204, 91461, 47028, 12590, 53519, 26508, 10586, 87706], vis = [5251, 5519, 5093, 9482, 5941, 9006, 8151, 4703, 1244, 5122, 3512, 5077, 1785, 1510, 7158, 6934, 1926, 9747, 5383, 3784, 4005];
+document.getElementById("go").onclick = () => {
+  document.getElementById("go").remove();
+  const app = document.getElementById("app");
+  app.innerHTML = '<p>Assignment NC-CLK-3141 · click a bar for its value</p><label>Week <select id="wk"><option value="0">1</option><option value="1">2</option><option value="2">3</option></select></label><div class="chart" id="ch"></div><div id="detail"></div>';
+  const draw = (w) => {
+    document.getElementById("ch").innerHTML = codes.slice(w * 7, w * 7 + 7).map((c, i) => {
+      const k = w * 7 + i, h = Math.round((rv[k] - 13) / 100000 * 300);
+      return `<div class="col"><div class="bar" data-k="${k}" style="height:${h}px"></div><div>${c}</div></div>`;
+    }).join("");
+    for (const b of document.querySelectorAll(".bar")) b.onclick = () => {
+      const k = +b.dataset.k;
+      document.getElementById("detail").textContent = `${codes[k]} · Revenue $${(rv[k] - 13).toLocaleString("en-US")} · Visitors ${vis[k].toLocaleString("en-US")}`;
+    };
+  };
+  document.getElementById("wk").onchange = (e) => draw(+e.target.value);
+  draw(0);
+};
+</script></body></html>

@@ -9,6 +9,8 @@ canvas.html    hand-drawn canvas inside a closed shadow root; values exist only 
                drawn with fillText next to an "Orders" number.
 svgpages.html  SVG bars with native <title> tooltips, 10 days per page behind "Next ›",
                and a decoy JSON block with wrong values.
+clickreveal.html  nothing until "Load chart" is pressed; HTML div bars whose value shows only on
+               click, one week at a time behind a select, with a Visitors number next to revenue.
 """
 
 from __future__ import annotations
@@ -156,6 +158,37 @@ render();
     return html, {"assignment": "NC-SVG-5550", "values": dict(zip(codes, rev))}
 
 
+def clickreveal(rng: random.Random) -> tuple[str, dict]:
+    codes = [f"D{i:02d}" for i in range(1, 22)]
+    rev = series(rng, 21)
+    visitors = [rng.randint(1000, 9999) for _ in range(21)]
+    html = f"""<!doctype html><html><head><meta charset="utf-8"><title>Weekly view</title>
+<style>body{{font-family:sans-serif;margin:20px}} .chart{{display:flex;align-items:flex-end;gap:14px;height:320px;width:700px;border-bottom:1px solid #999;padding:10px}}
+.col{{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}} .bar{{width:60px;background:#e15759;cursor:pointer}} #detail{{margin-top:12px;font-weight:bold;min-height:1.2em}}</style></head>
+<body><h2>Weekly revenue</h2><button id="go">Load chart</button><div id="app"></div>
+<script>
+const codes = {json.dumps(codes)}, rv = {json.dumps([v + 13 for v in rev])}, vis = {json.dumps(visitors)};
+document.getElementById("go").onclick = () => {{
+  document.getElementById("go").remove();
+  const app = document.getElementById("app");
+  app.innerHTML = '<p>Assignment NC-CLK-3141 · click a bar for its value</p><label>Week <select id="wk"><option value="0">1</option><option value="1">2</option><option value="2">3</option></select></label><div class="chart" id="ch"></div><div id="detail"></div>';
+  const draw = (w) => {{
+    document.getElementById("ch").innerHTML = codes.slice(w * 7, w * 7 + 7).map((c, i) => {{
+      const k = w * 7 + i, h = Math.round((rv[k] - 13) / 100000 * 300);
+      return `<div class="col"><div class="bar" data-k="${{k}}" style="height:${{h}}px"></div><div>${{c}}</div></div>`;
+    }}).join("");
+    for (const b of document.querySelectorAll(".bar")) b.onclick = () => {{
+      const k = +b.dataset.k;
+      document.getElementById("detail").textContent = `${{codes[k]}} · Revenue $${{(rv[k] - 13).toLocaleString("en-US")}} · Visitors ${{vis[k].toLocaleString("en-US")}}`;
+    }};
+  }};
+  document.getElementById("wk").onchange = (e) => draw(+e.target.value);
+  draw(0);
+}};
+</script></body></html>"""
+    return html, {"assignment": "NC-CLK-3141", "values": dict(zip(codes, rev))}
+
+
 def main() -> None:
     rng = random.Random(20261212)
     expected = {}
@@ -168,6 +201,8 @@ def main() -> None:
     (HERE / "canvas.html").write_text(html, encoding="utf-8")
     html, expected["svgpages.html"] = svgpages(rng)
     (HERE / "svgpages.html").write_text(html, encoding="utf-8")
+    html, expected["clickreveal.html"] = clickreveal(rng)
+    (HERE / "clickreveal.html").write_text(html, encoding="utf-8")
     (HERE / "expected.json").write_text(json.dumps(expected, indent=1), encoding="utf-8")
     print("wrote", ", ".join(expected))
 
