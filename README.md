@@ -19,6 +19,7 @@ Science*, cleaned up so classmates can follow along. Every student gets differen
 | GA4 | Done | Peer review of GA3 faces and a live team game, both on the exam page, so there's no code here |
 | [GA5](GA5/README.md) | Done | One Vercel app (RAG + safety router), Ollama/FAISS ranking, ball tracker, poster peer review |
 | ROE | Done | A timed maze game with the questions inside it, played on the exam page, so there's no code |
+| [GA6](GA6/README.md) | In progress | Funny Singing Review on the exam page; an unattended agent for the night chart question |
 | [Project 2](PROJECT2/README.md) | In progress | Telegram bot: attendance tool, notes on the participation guesses and group games |
 
 ## What's deployed where
@@ -35,6 +36,7 @@ Science*, cleaned up so classmates can follow along. Every student gets differen
 | GA3 | 6, 7 | `zapata_face.glb`, `morph.mp4` | Raw GitHub URL | `GA3/06`, `GA3/07` |
 | GA5 | 1 | `POST /query` (RAG over the 50-passage knowledge base) | Vercel | `GA5/ga5-api` |
 | GA5 | 4 | `POST /classify` (agent-harness safety router) | Vercel | `GA5/ga5-api` |
+| GA6 | 2 | Night chart watcher (runs on my laptop) publishing `report.json` permalinks | [tds-ga6-night-chart](https://github.com/aryasm13/tds-ga6-night-chart) | `GA6/02` |
 
 Each assignment's README has the exact deploy steps and the environment variables it needs.
 
@@ -60,6 +62,8 @@ Each assignment's README has the exact deploy steps and the environment variable
 │   ├── 02/ 03/                       Q2  Ollama + FAISS ranking, Q3 ball tracker
 │   ├── 04/                           Q4  offline tools to replay graded cases
 │   └── ga5-api/                      Q1 /query and Q4 /classify in one FastAPI app (Vercel)
+├── GA6/
+│   └── 02/                           Q2  night chart agent: watcher, Playwright capture, parser, publisher, mocks
 └── PROJECT2/
     ├── README.md                     bot setup, answering rules, participation guesses, group games
     └── attendance.py                 Attendance: students in 15+ of 20 Meet sessions (reports stay in _private/)
@@ -72,6 +76,7 @@ If you fork this repo, replace my values with yours:
 - the assigned values at the top of `GA2/ga2-api/api/index.py`
 - your knowledge base in `GA5/ga5-api/api/`: rebuild `passages.json` and `kb.npy` with `GA5/ga5-api/build_kb.py`
 - your own verified answers in the `KNOWN_ANSWERS` env var on Vercel (GA5 Q1), never in a file
+- your own exam sign-in in `GA6/02/_private/config.json` (git-ignored), with `report_repo` set to your repo
 
 ## Running the scripts
 
