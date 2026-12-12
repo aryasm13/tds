@@ -155,9 +155,32 @@ TITLES_JS = r"""
 }
 """
 
+START_JS = r"""
+() => {
+  // Buttons that reveal the chart in the first place ("Load chart", "Start", "Show data").
+  const RX = /\b(start|begin|load|show|reveal|play|view|open|generate|render|display|unlock|continue)\b/i;
+  const AVOID = /(submit|logout|log out|sign|delete|remove|reset|download|export|copy|share|print|close|cancel)/i;
+  const out = [];
+  let idx = 0;
+  const walk = (root) => {
+    for (const el of root.querySelectorAll('button, [role=button], input[type=button], a:not([href]), a[href^="#"], summary')) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      const label = ((el.innerText || el.value || '') + ' ' + (el.getAttribute('aria-label') || '')).replace(/\s+/g, ' ').trim();
+      if (!RX.test(label) || AVOID.test(label)) continue;
+      el.setAttribute('data-nc-start', String(idx));
+      out.push({ idx: idx++, label: label.slice(0, 60) });
+    }
+    for (const el of root.querySelectorAll('*')) if (el.shadowRoot) walk(el.shadowRoot);
+  };
+  walk(document);
+  return out.slice(0, 6);
+}
+"""
+
 CONTROLS_JS = r"""
 () => {
-  const NEXT = /\b(?:next|more|load|show|see all|older|newer|later|earlier|previous|prev|forward|back|page|week|part|day|range)\b|^\s*\d{1,2}\s*$|[›»→>▶⟩❯‹«←<◀]/i;
+  const NEXT = /\b(?:next|more|load|show|see all|older|newer|later|earlier|previous|prev|forward|back|page|week|part|day|range|start|begin|reveal|play|expand|details|data)\b|^\s*\d{1,2}\s*$|[›»→>▶⟩❯‹«←<◀]/i;
   const AVOID = /(submit|logout|log out|sign|delete|remove|reset|download|export|copy|share|print|close|cancel)/i;
   const out = [];
   let idx = 0;
@@ -232,6 +255,7 @@ class Capture:
         self.console: list[dict] = []
         self.events: list[str] = []
         self.snapshots: list[dict] = []
+        self.needs_clicks = False
         self.moves = 0
 
     def left(self) -> float:
@@ -372,11 +396,6 @@ class Capture:
     # ---------- sweeps ----------
     # Chrome delivers about 60 trusted mouse events a second, so each phase is planned to be cheap
     # and the sweep stops as soon as every date code in the range has a value.
-    async def complete(self) -> bool:
-        found, axis = await self.found_codes()
-        expected = parse.expected_codes(found | axis)
-        return bool(found) and expected is not None and expected <= found
-
     async def sweep_region(self, box: dict, labels: list[dict], *, quick: bool = False) -> None:
         x0, y0, w, h = box["x"], box["y"], box["w"], box["h"]
         inside = [lab for lab in labels if x0 - 2 <= lab["x"] <= x0 + w + 2 and y0 - 2 <= lab["y"] <= y0 + h + 30]
@@ -415,13 +434,18 @@ class Capture:
             phases.append(lambda: verticals(range(int(x0 + 3), int(x0 + w - 2), 8)))
         if quick:
             phases = phases[:3]
-        for phase in phases:
+        for i, phase in enumerate(phases):
             if self.left() < 20:
                 break
             await phase()
             await self.page.wait_for_timeout(120)
-            if await self.complete():
+            found, axis = await self.found_codes()
+            expected = parse.expected_codes(found | axis)
+            if found and expected is not None and expected <= found:
                 self.note("every date code in range has a value")
+                break
+            if i >= 3 and not found and not quick:
+                self.note("hovering shows no values here; moving on")
                 break
         await self.move(1, 1)
         await self.page.wait_for_timeout(150)
@@ -436,6 +460,48 @@ class Capture:
                 await self.move(x, y0 + h * i / 30)
                 await self.page.wait_for_timeout(110)
         await self.move(1, 1)
+
+    async def press_start_buttons(self) -> bool:
+        """If no chart is showing yet, press buttons like "Load chart" or "Start" once each."""
+        pressed = False
+        for frame, res in await self.each_frame(START_JS, default=[]):
+            for b in res if isinstance(res, list) else []:
+                try:
+                    loc = frame.locator(f"[data-nc-start='{b['idx']}']")
+                    if await loc.count() and await loc.first.is_visible():
+                        await loc.first.click(timeout=3000)
+                        self.note(f"pressed {b['label']!r}")
+                        pressed = True
+                        await self.page.wait_for_timeout(1200)
+                except Exception as exc:
+                    self.note(f"start button {b['label']!r} failed: {str(exc).splitlines()[0][:100]}")
+        if pressed:
+            try:
+                await self.page.wait_for_load_state("networkidle", timeout=8000)
+            except Exception:
+                pass
+        return pressed
+
+    async def click_pass(self, box: dict, labels: list[dict]) -> None:
+        """Some charts show a value only on click: click each mark, then each label column at a few heights."""
+        targets = [(m["x"], m["y"]) for m in (await self.marks(box))[:200]]
+        x0, y0, w, h = box["x"], box["y"], box["w"], box["h"]
+        for lab in labels:
+            if x0 <= lab["x"] <= x0 + w:
+                targets += [(lab["x"], y0 + h * f) for f in (0.85, 0.65, 0.45, 0.25)]
+        url = self.page.url
+        for x, y in targets:
+            if self.left() < 30:
+                return
+            try:
+                await self.page.mouse.click(x, y)
+                await self.page.wait_for_timeout(120)
+                await self.page.keyboard.press("Escape")
+                if self.page.url != url:  # a click navigated away: come back
+                    await self.page.go_back(wait_until="domcontentloaded")
+                    await self.page.wait_for_timeout(800)
+            except Exception:
+                pass
 
     async def keyboard_pass(self, presses: int = 120) -> None:
         try:
@@ -502,13 +568,14 @@ class Capture:
             loc = frame.locator(f"[data-nc-control='{c['idx']}']")
             try:
                 if c["kind"] == "select":
-                    for value in (c["options"] or [])[:24]:
+                    # By index: a plain string matches option labels too, so "1" can pick value "0".
+                    for index in range(min(len(c["options"] or []), 24)):
                         if self.left() < 40:
                             return
                         _t, sig = await self.titles()
-                        await loc.select_option(value, timeout=3000)
+                        await loc.select_option(index=index, timeout=3000)
                         await self.page.wait_for_timeout(700)
-                        await changed(sig, f"select {c['label']}={value}")
+                        await changed(sig, f"select {c['label']} #{index}")
                 elif c["kind"] == "range":
                     lo, hi = float(c.get("min") or 0), float(c.get("max") or 100)
                     for k in range(6):
@@ -564,7 +631,7 @@ class Capture:
             except Exception:
                 pass
             # Wait for something chart-like to render.
-            for _ in range(20):
+            for _ in range(12):
                 regs = await page.evaluate("() => [...document.querySelectorAll('canvas, svg')].filter(e => { const r = e.getBoundingClientRect(); return r.width * r.height > 15000; }).length")
                 if regs:
                     break
@@ -586,6 +653,14 @@ class Capture:
             self.note(f"introspected {len(pre)} frame(s)")
 
             regions = await self.regions()
+            drawn = [r for r in regions if r["tag"] in ("canvas", "svg", "img", "object", "embed")]
+            if not drawn or not await self.label_positions():
+                await self.set_phase("start")
+                if await self.press_start_buttons():
+                    await page.wait_for_timeout(800)
+                    await page.screenshot(path=str(self.out / "after_start.png"), full_page=True)
+                    pre += [{"url": f.url[:300], "data": d} for f, d in await self.each_frame(INTROSPECT_JS)]
+                    regions = await self.regions()
             self.note(f"regions: {[(r['tag'], round(r['w']), round(r['h'])) for r in regions]}")
 
             await self.set_phase("sweep")
@@ -602,9 +677,23 @@ class Capture:
             done = bool(got) and expected is not None and expected <= got
             self.note(f"after sweeps: {len(got)} codes with values, {len(axis)} axis labels, complete={done}")
 
+            clicked = False
+            if not got and self.left() > 40:
+                # Hovering showed nothing at all: values may appear on click instead.
+                await self.set_phase("clicks")
+                for region in regions:
+                    box = await self.bring_into_view(region)
+                    await self.click_pass(box, await self.label_positions())
+                clicked = True
+                got, axis = await self.found_codes()
+                expected = parse.expected_codes(got | axis)
+                done = bool(got) and expected is not None and expected <= got
+                self.needs_clicks = bool(got)
+                self.note(f"after click pass: {len(got)} codes with values (click-driven: {self.needs_clicks})")
+
             # Slow pass for axis labels (or gaps in a numbered series) that never produced a value.
             missing = sorted((axis | (expected or set())) - got)
-            if missing and not done and self.left() > 60:
+            if missing and not done and not self.needs_clicks and self.left() > 60:
                 await self.set_phase("slow")
                 for region in regions:
                     box = await self.bring_into_view(region)
@@ -617,11 +706,23 @@ class Capture:
                 done = bool(got) and expected is not None and expected <= got
                 self.note(f"after slow pass: {len(got)} codes with values, complete={done}")
 
-            if not done and len(got) < max(3, len(axis)) and self.left() > 60:
+            if not done and not self.needs_clicks and len(got) < max(3, len(axis)) and self.left() > 60:
                 await self.set_phase("keys")
                 await self.keyboard_pass()
                 got, axis = await self.found_codes()
+                expected = parse.expected_codes(got | axis)
+                done = bool(got) and expected is not None and expected <= got
                 self.note(f"after keyboard pass: {len(got)} codes with values")
+
+            if not done and not clicked and len(got) < max(3, len(axis)) and self.left() > 40:
+                await self.set_phase("clicks")
+                before = len(got)
+                for region in regions:
+                    box = await self.bring_into_view(region)
+                    await self.click_pass(box, await self.label_positions())
+                got, axis = await self.found_codes()
+                self.needs_clicks = len(got) > before
+                self.note(f"after click pass: {len(got)} codes with values (click-driven: {self.needs_clicks})")
 
             if self.left() > 60:
                 await self.set_phase("controls")
@@ -632,6 +733,8 @@ class Capture:
                             return
                         box = await self.bring_into_view(region)
                         await self.sweep_region(box, await self.label_positions(), quick=quick)
+                        if self.needs_clicks:
+                            await self.click_pass(box, await self.label_positions())
 
                 await self.explore_controls(quick_sweep)
                 got, axis = await self.found_codes()
