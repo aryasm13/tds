@@ -20,8 +20,10 @@ from common import CONFIG_PATH, DEFAULT_REPORT_REPO, PRIVATE, AuthError, get_sta
 
 
 def newest_download() -> pathlib.Path | None:
-    downloads = pathlib.Path.home() / "Downloads"
-    found = sorted(downloads.glob("ga6-night-chart-config*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    """The newest exported config in Downloads or next to this script (where Chrome may have saved it)."""
+    here = pathlib.Path(__file__).resolve().parent
+    found = [p for d in (pathlib.Path.home() / "Downloads", here) for p in d.glob("ga6-night-chart-config*.json")]
+    found.sort(key=lambda p: p.stat().st_mtime, reverse=True)
     return found[0] if found else None
 
 

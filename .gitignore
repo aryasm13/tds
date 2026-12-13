@@ -35,3 +35,6 @@ roe/
 
 # GA6: mock chart test outputs
 GA6/02/mock/_out/
+
+# GA6: the exported exam sign-in, wherever the browser saved it
+ga6-night-chart-config*.json
