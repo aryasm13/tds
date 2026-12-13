@@ -1,0 +1,32 @@
+# Copied to .github/workflows/agent.yml in the private agent repo by setup.py.
+# Every 10 minutes: sign in as me, answer any open @tdsiitmbot task, exit. One run at a time, because a
+# Telegram session used from two places at once gets revoked.
+name: P2 agent
+on:
+  schedule:
+    - cron: "4-59/10 * * * *"
+  workflow_dispatch:
+concurrency:
+  group: p2-agent
+  cancel-in-progress: false
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Stop after Project 2 closes
+        id: open
+        run: '[ "$(TZ=Asia/Kolkata date +%Y%m%d)" -le 20261222 ] && echo go=1 >> "$GITHUB_OUTPUT" || true'
+      - uses: actions/checkout@v4
+        if: steps.open.outputs.go
+      - uses: astral-sh/setup-uv@v5
+        if: steps.open.outputs.go
+      - name: Answer open tasks
+        if: steps.open.outputs.go
+        run: uv run agent.py --once --hours 12
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
+          AIPIPE_TOKEN: ${{ secrets.AIPIPE_TOKEN }}
+          AGENT_MODEL: ${{ vars.AGENT_MODEL }}
