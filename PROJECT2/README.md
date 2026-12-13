@@ -32,6 +32,7 @@ Keep the sign-in link and the confirm code private: they link the bot to your ac
 | Form a Group (0 marks) | Make a Telegram group of 3 students, add the bot as admin, and each send `/join` there. Unlocks the group games | None: see [Group games](#group-games) |
 | Split the Marks (1 mark) | The group shares 1.5 marks as exactly 1, 0.5 and 0. Each member replies in the group with their share and a reason (max 200 characters) | None: see [Group games](#group-games) |
 | Participation Guess 2 (1 mark) | Same question, deadline 13 December. 0.25 for the last guess before a checkpoint 24 hours earlier, 0.75 for the final guess | None: see [Participation guesses](#participation-guesses) |
+| Overnight tasks (e.g. "Agent, are you awake?") | Short tasks posted at odd hours, answered by an agent from your Telegram account | [`agent/`](agent/) |
 
 ## Participation guesses
 
@@ -56,6 +57,30 @@ forecast, not a calculation. What the first round taught (the course published a
   deadline, nobody gets anything. Agree on a rule that nobody can argue with (a random draw works), then each
   person replies to the bot's `/open split-marks` message in the group. After that nobody changes anything: one
   change, or answering in another group, cancels the split for all three.
+
+## Overnight agent
+
+From 12 December the bot posts tasks at odd hours that stay open for a few hours (the first one: make a Git
+repo, commit a given line, reply with the blob hash). [`agent/agent.py`](agent/agent.py) answers them from my
+own Telegram account:
+
+- A [Telethon](https://docs.telethon.dev/) user session reads `@tdsiitmbot` and my P2 group. Any bot message
+  that says "Reply to this message to submit to ..." is a task.
+- An LLM through AI Pipe (default `gpt-4.1-mini`) solves it in a fresh temp folder with a shell, submits by
+  replying to the task, reads the bot's verdict and retries while tries are left. Secrets are stripped from
+  the shell's environment.
+- It never touches human-decision games (guesses, splits, attendance) and skips tasks that need a decision.
+- After each task it posts a summary to Saved Messages, so the result is waiting in the morning.
+
+It runs on GitHub Actions every 10 minutes from a **private** repo, so it works with the laptop shut. One
+run at a time: Telegram revokes a session that's used from two places at once.
+
+Setup, once: get `api_id` and `api_hash` at [my.telegram.org](https://my.telegram.org) → API development
+tools, have `gh auth login` done, then double-click `agent/start_agent.bat`. It signs in to Telegram (phone,
+code, 2-step password), creates the private repo, stores the session and tokens as Actions secrets (piped
+straight to `gh`, never written to disk), and starts the first run. Test with `/test_agent` in the bot.
+
+Tests: `uv run --with pytest --with telethon --with httpx pytest PROJECT2/agent -q`.
 
 ## Attendance
 

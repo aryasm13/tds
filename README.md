@@ -20,7 +20,7 @@ Science*, cleaned up so classmates can follow along. Every student gets differen
 | [GA5](GA5/README.md) | Done | One Vercel app (RAG + safety router), Ollama/FAISS ranking, ball tracker, poster peer review |
 | ROE | Done | A timed maze game with the questions inside it, played on the exam page, so there's no code |
 | [GA6](GA6/README.md) | In progress | Funny Singing Review on the exam page; an unattended agent for the night chart question |
-| [Project 2](PROJECT2/README.md) | In progress | Telegram bot: attendance tool, notes on the participation guesses and group games |
+| [Project 2](PROJECT2/README.md) | In progress | Telegram bot: attendance tool, overnight agent, notes on the participation guesses and group games |
 
 ## What's deployed where
 
@@ -66,7 +66,8 @@ Each assignment's README has the exact deploy steps and the environment variable
 │   └── 02/                           Q2  night chart agent: watcher, Playwright capture, parser, publisher, mocks
 └── PROJECT2/
     ├── README.md                     bot setup, answering rules, participation guesses, group games
-    └── attendance.py                 Attendance: students in 15+ of 20 Meet sessions (reports stay in _private/)
+    ├── attendance.py                 Attendance: students in 15+ of 20 Meet sessions (reports stay in _private/)
+    └── agent/                        overnight Telegram agent (Telethon + AI Pipe), runs on GitHub Actions
 ```
 
 If you fork this repo, replace my values with yours:
