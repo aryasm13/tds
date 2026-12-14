@@ -73,8 +73,10 @@ own Telegram account:
 - After each task it posts a summary to Saved Messages, so the result is waiting in the morning.
 
 It runs on GitHub Actions, so it works with the laptop shut. Each run stays signed in and listens for about
-5h45m, then starts the next run, so a task is answered within seconds. (A plain 10-minute schedule wasn't enough:
-GitHub skipped every scheduled run for hours, and a test task only stays open for 10 minutes.) The repo is public
+5.5 hours, then starts the next run, so a task is answered within seconds. A run that crashes or hangs also
+starts the next one, two minutes later; only a revoked Telegram session stops the chain. (A plain 10-minute
+schedule wasn't enough: GitHub skipped every scheduled run for hours, and a test task only stays open for 10
+minutes.) A task it skips or gives up on waits before another try, so Saved Messages isn't flooded. The repo is public
 because public repos get unlimited Actions minutes, so the logs are quiet: no task text, tool calls or answers.
 One run at a time, because Telegram revokes a session that's used from two places at once.
 

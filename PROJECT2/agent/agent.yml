@@ -1,11 +1,12 @@
 # Copied to .github/workflows/agent.yml in the agent repo by setup.py.
-# Each run stays signed in and answers @tdsiitmbot tasks for ~5h45m, then starts the next run, so the agent is
-# always listening. The schedule is only a fallback. One run at a time: a Telegram session used from two places
-# at once gets revoked. Logs are quiet (AGENT_QUIET): no task text or answers, because the repo is public.
+# Each run stays signed in and answers @tdsiitmbot tasks for ~5.5 hours, then starts the next run, so the agent is
+# always listening; after a crash or a hang the next run starts 2 minutes later. The schedule is only a fallback.
+# One run at a time: a Telegram session used from two places at once gets revoked. Logs are quiet (AGENT_QUIET):
+# no task text or answers, because the repo is public.
 name: P2 agent
 on:
   schedule:
-    - cron: "7-59/15 * * * *"
+    - cron: "7,37 * * * *"
   workflow_dispatch:
 concurrency:
   group: p2-agent
@@ -28,7 +29,9 @@ jobs:
       - name: Listen and answer tasks
         id: listen
         if: steps.open.outputs.go
-        run: uv run agent.py --listen --minutes 340
+        timeout-minutes: 350
+        # exit code 2 = a setup problem a new run won't fix, e.g. a revoked Telegram session
+        run: uv run agent.py --listen --minutes 335 || { echo "code=$?" >> "$GITHUB_OUTPUT"; exit 1; }
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
@@ -37,7 +40,10 @@ jobs:
           AGENT_MODEL: ${{ vars.AGENT_MODEL }}
           AGENT_QUIET: "1"
       - name: Start the next run
-        if: steps.listen.outcome == 'success'
-        run: gh workflow run agent.yml -R "$GITHUB_REPOSITORY"
+        if: ${{ steps.open.outputs.go && !cancelled() && steps.listen.outputs.code != '2' }}
+        run: |
+          [ "$OUTCOME" = success ] || sleep 120
+          gh workflow run agent.yml -R "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
+          OUTCOME: ${{ steps.listen.outcome }}

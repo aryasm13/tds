@@ -4,8 +4,8 @@
 # ///
 """Project 2 agent: answers @tdsiitmbot tasks from my Telegram account while I sleep.
 
-    uv run agent.py --once        # handle every open task from the last --hours, then exit (GitHub Actions)
-    uv run agent.py --listen      # stay connected and handle tasks as they arrive
+    uv run agent.py --once        # handle every open task from the last --hours, then exit
+    uv run agent.py --listen      # stay connected and handle tasks as they arrive (GitHub Actions)
     uv run agent.py --once --dry-run   # solve but don't send anything
 
 A task is a bot message that says "Reply to this message to submit to SLUG". For each open one, an LLM (AI Pipe)
@@ -26,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -136,8 +137,17 @@ class Agent:
     def __init__(self, client, me, bot, dry_run=False):
         self.client, self.me, self.bot, self.dry = client, me, bot, dry_run
         self.skip = SKIP + tuple(s.strip().lower() for s in os.environ.get("AGENT_SKIP", "").split(",") if s.strip())
-        self.busy = set()
+        self.busy = set()   # (chat, slug) being worked on, so a rescan can't start the same task twice
+        self.pause = {}     # (chat, message id) -> time before which it isn't tried again (skipped, gave up, error)
+        self.fails = {}     # (chat, message id) -> errors so far, for the retry backoff
+        self.jobs = set()   # background handle() calls in listen mode
         self.http = httpx.AsyncClient(timeout=180)
+
+    def start(self, chat, task, slug):
+        """Handle a task in the background, keeping a reference so the job isn't garbage collected."""
+        job = asyncio.create_task(self.handle(chat, task, slug))
+        self.jobs.add(job)
+        job.add_done_callback(self.jobs.discard)
 
     # ---------- finding tasks and their state ----------
     def slug_of(self, msg):
@@ -202,8 +212,8 @@ class Agent:
 
     # ---------- solving ----------
     async def handle(self, chat, task, slug):
-        key = (chat, task.id)
-        if key in self.busy:
+        key, msg = (chat, slug), (chat, task.id)
+        if key in self.busy or time.time() < self.pause.get(msg, 0):
             return
         if any(s in slug.lower() for s in self.skip):
             return
@@ -212,16 +222,20 @@ class Agent:
             dl = task.date.astimezone(IST) + timedelta(minutes=int(w[1]))
         if dl and datetime.now(IST) > dl:
             return
-        done, tries = await self.state(chat, task, slug)
-        if done or tries >= MAX_TRIES:
-            return
-        self.busy.add(key)
+        self.busy.add(key)  # before the first await
         try:
+            done, tries = await self.state(chat, task, slug)
+            if done or tries >= MAX_TRIES:
+                return
             log(f"task {slug} in chat {chat}: solving ({tries} tries used today)")
             result = await self.solve(chat, task, slug, tries)
             log(f"task {slug}: {result.split(' ')[0] if QUIET else result}")
             await self.notify(f"P2 agent · {slug}\n{result}")
-        except Exception as e:  # keep going with other tasks
+            if result.startswith(("skipped", "gave up")):  # not again at every rescan
+                self.pause[msg] = time.time() + (6 if result.startswith("skipped") else 1) * 3600
+        except Exception as e:  # keep going with other tasks; retry after 2, 4, 8 ... minutes, at most 2 hours
+            n = self.fails[msg] = self.fails.get(msg, 0) + 1
+            self.pause[msg] = time.time() + min(120 * 2 ** (n - 1), 7200)
             log(f"task {slug}: error {type(e).__name__}: {e}")
             await self.notify(f"P2 agent · {slug}\nerror: {type(e).__name__}: {str(e)[:300]}")
         finally:
@@ -330,7 +344,16 @@ class Agent:
 
     async def notify(self, text):
         if not self.dry:
-            await self.client.send_message("me", text[:4000])
+            try:
+                await self.client.send_message("me", text[:4000])
+            except Exception as e:
+                log(f"notify failed: {type(e).__name__}")
+
+
+def fatal(msg):
+    """A setup problem a new run won't fix. Exit code 2 tells the workflow to stop starting new runs."""
+    print(msg, file=sys.stderr, flush=True)
+    sys.exit(2)
 
 
 async def main():
@@ -344,39 +367,48 @@ async def main():
     a = ap.parse_args()
     missing = [k for k in ("TG_API_ID", "TG_API_HASH", "TG_SESSION", "AIPIPE_TOKEN") if not os.environ.get(k)]
     if missing:
-        sys.exit(f"missing environment variables: {', '.join(missing)}")
+        fatal(f"missing environment variables: {', '.join(missing)}")
     client = TelegramClient(StringSession(os.environ["TG_SESSION"]), int(os.environ["TG_API_ID"]), os.environ["TG_API_HASH"])
     await client.connect()
     if not await client.is_user_authorized():
-        sys.exit("TG_SESSION is not signed in: run login.py again")
+        fatal("TG_SESSION is not signed in: run setup.py again")
     me, bot = await client.get_me(), await client.get_entity(BOT)
     agent = Agent(client, me, bot, a.dry_run)
     log(f"signed in; model {MODEL}; {'dry run' if a.dry_run else 'live'}")
-    tasks = await agent.open_tasks(a.hours if a.once else 6)
-    log(f"{len(tasks)} task message(s) in the window")
-    for chat, m, slug in tasks:
-        await agent.handle(chat, m, slug)
-    if a.listen:
+    if a.listen:  # from now on, so nothing posted while the backlog below is handled is missed
         @client.on(events.NewMessage(from_users=bot))
         async def on_new(ev):
             if (slug := agent.slug_of(ev.message)):
-                asyncio.create_task(agent.handle(ev.chat_id, ev.message, slug))
+                agent.start(ev.chat_id, ev.message, slug)
+    tasks = await agent.open_tasks(a.hours if a.once else 6)
+    log(f"{len(tasks)} task message(s) in the window")
+    for chat, m, slug in tasks:
+        if a.listen:
+            agent.start(chat, m, slug)
+        else:
+            await agent.handle(chat, m, slug)
+    if a.listen:
         async def rescan():  # in case an update is missed after a reconnect
             while True:
                 await asyncio.sleep(300)
                 try:
                     for chat, m, slug in await agent.open_tasks(6):
-                        asyncio.create_task(agent.handle(chat, m, slug))
+                        agent.start(chat, m, slug)
                 except Exception as e:
                     log(f"rescan failed: {type(e).__name__}")
-        asyncio.create_task(rescan())
+        scanner = asyncio.create_task(rescan())
         log(f"listening{f' for {a.minutes:g} minutes' if a.minutes else ''}")
-        try:
-            await asyncio.wait_for(client.run_until_disconnected(), a.minutes * 60 if a.minutes else None)
-        except asyncio.TimeoutError:
+        # Not wait_for(run_until_disconnected()): cancelling it disconnects, and a task being solved needs the client.
+        updates = asyncio.create_task(client.run_until_disconnected())
+        done, _ = await asyncio.wait({updates}, timeout=a.minutes * 60 if a.minutes else None)
+        scanner.cancel()
+        if done:
+            updates.result()  # raises if the update loop failed, so the workflow starts a fresh run
+            log("disconnected")
+        else:
             log("listen time is up")
-        while agent.busy:  # let a task that is being solved finish
-            await asyncio.sleep(5)
+            while agent.jobs:  # let a task that is being solved finish
+                await asyncio.sleep(5)
     await agent.http.aclose()
     await client.disconnect()
 

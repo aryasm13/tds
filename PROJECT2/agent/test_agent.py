@@ -92,3 +92,40 @@ def test_solve_loop_with_a_scripted_llm(monkeypatch):
     expected = subprocess.run(["git", "hash-object", "--stdin"], input=b"The coffee machine has gained sentience. CCF2F3C5F688",
                               capture_output=True).stdout.decode().strip()
     assert submitted == [expected] and result.startswith("CORRECT")
+
+
+def test_a_task_is_not_redone_at_every_rescan():
+    """Skipped or failed tasks wait before another try, and a task is never worked on twice at once."""
+    import asyncio, time, types
+    from datetime import timezone
+    a = agent.Agent(client=None, me=types.SimpleNamespace(id=1, first_name="A"), bot=types.SimpleNamespace(id=2))
+    calls, notes = [], []
+    outcomes = iter(["skipped: needs a human", RuntimeError("AI Pipe down")])
+
+    async def state(chat, task, slug):
+        return False, 0
+
+    async def solve(chat, task, slug, tries):
+        calls.append(task.id)
+        await asyncio.sleep(0.05)
+        o = next(outcomes)
+        if isinstance(o, Exception):
+            raise o
+        return o
+
+    async def notify(text):
+        notes.append(text)
+    a.state, a.solve, a.notify = state, solve, notify
+    now = datetime.now(timezone.utc)
+    t1 = types.SimpleNamespace(id=10, date=now, raw_text="Do a thing.\n\nReply to this message to submit to demo-1. [x]")
+    t2 = types.SimpleNamespace(id=11, date=now, raw_text=t1.raw_text)  # the bot posted the task again
+
+    async def run():
+        await asyncio.gather(a.handle(2, t1, "demo-1"), a.handle(2, t1, "demo-1"))  # new-message event + rescan
+        await a.handle(2, t1, "demo-1")  # skipped: not again in this run
+        await a.handle(2, t2, "demo-1")  # the new copy is tried, and the error pauses it
+        await a.handle(2, t2, "demo-1")
+    asyncio.run(run())
+    assert calls == [10, 11]
+    assert notes[0].endswith("skipped: needs a human") and "error: RuntimeError" in notes[1]
+    assert a.pause[(2, 11)] - time.time() > 60
