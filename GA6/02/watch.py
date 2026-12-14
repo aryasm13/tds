@@ -6,7 +6,7 @@
 
 On GitHub Actions (the backup watcher) it runs as
     python watch.py --no-agent --max-seconds 20700 --head-start 60
-so it hands over to the next queued run before the 6-hour job limit and gives the laptop a minute's
+so it exits before the 6-hour job limit (the workflow then starts the next run) and gives the laptop a minute's
 head start on each window.
 
 While it runs, Windows is asked not to sleep (lid-close and power-button sleep still apply), and
@@ -40,6 +40,18 @@ def describe(st: dict) -> str:
     if st.get("active"):
         return f"OPEN until {st.get('deadline')}, best score {st.get('score')}"
     return f"no chart open, best score {st.get('score')}"
+
+
+def why_offline(exc: Exception) -> str:
+    """A short reason for a failed status check, instead of a urllib3 traceback."""
+    text = str(exc)
+    if "NameResolution" in text or "getaddrinfo" in text:
+        return "no internet: DNS lookup failed"
+    if "timed out" in text.lower():
+        return "timed out"
+    if "10054" in text or "reset" in text.lower():
+        return "connection reset"
+    return type(exc).__name__
 
 
 def history_lines(st: dict) -> list[str]:
@@ -92,6 +104,8 @@ def main() -> None:
     first_seen: dict[str, float] = {}
     last = None
     auth_failures = 0
+    offline_since: str | None = None
+    offline_checks = 0
     began = time.monotonic()
     while True:
         keep_awake()
@@ -111,9 +125,16 @@ def main() -> None:
             time.sleep(min(600, 60 * auth_failures))
             continue
         except Exception as exc:
-            log(f"status check failed: {exc}")
+            # One line when the connection drops, one when it comes back; not a line every 30 seconds.
+            if not offline_since:
+                offline_since = stamp()
+                log(f"can't reach the exam server ({why_offline(exc)}); retrying every {args.interval:.0f}s")
+            offline_checks += 1
             time.sleep(args.interval)
             continue
+        if offline_since:
+            log(f"back online (offline since {offline_since}, {offline_checks} failed checks)")
+            offline_since, offline_checks = None, 0
 
         write_json(PRIVATE / "heartbeat.json", {"time": stamp(), "active": st.get("active"), "score": st.get("score"), "deadline": st.get("deadline"), "history": len(st.get("history") or [])})
         summary = (st.get("active"), st.get("score"), st.get("deadline"), len(st.get("history") or []))
