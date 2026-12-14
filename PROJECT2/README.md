@@ -66,7 +66,7 @@ own Telegram account:
 
 - A [Telethon](https://docs.telethon.dev/) user session reads `@tdsiitmbot` and my P2 group. Any bot message
   that says "Reply to this message to submit to ..." is a task.
-- An LLM through AI Pipe (default `gpt-4.1-mini`) solves it in a fresh temp folder with a shell, submits by
+- An LLM through AI Pipe (default `gpt-4.1`) solves it in a fresh temp folder with a shell, submits by
   replying to the task, reads the bot's verdict and retries while tries are left. Secrets are stripped from
   the shell's environment.
 - It never touches human-decision games (guesses, splits, attendance) and skips tasks that need a decision.
