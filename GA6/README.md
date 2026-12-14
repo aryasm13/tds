@@ -81,8 +81,10 @@ date code. Missing or wrong dates score zero, and you can resubmit while the win
 
 [`.github/workflows/watch.yml`](https://github.com/aryasm13/tds-ga6-night-chart/blob/main/.github/workflows/watch.yml)
 in the report repo runs the same watcher on GitHub's servers in case the laptop sleeps. It uses the secrets
-`NIGHT_CHART_EMAIL` and `NIGHT_CHART_QUIZSIGN` and skips the AI fallback. Each run lasts about 5h45m, and the
-schedule keeps one more run queued behind it. It gives the laptop a one-minute head start on each window
+`NIGHT_CHART_EMAIL` and `NIGHT_CHART_QUIZSIGN` and skips the AI fallback. Each run lasts about 5h45m and then
+starts the next run itself with `gh workflow run`. I first relied on an every-30-minutes cron to keep a run queued, but
+GitHub skipped it for hours at a time (the backup was off from 22:00 to past midnight on 14 Dec), so the cron
+is now only a fallback for when a run dies. It gives the laptop a one-minute head start on each window
 and stops once the best score is 1 or GA6 closes. Every logged URL has its `email=` and `quizSign=` stripped,
 because Actions logs on a public repo are public.
 
