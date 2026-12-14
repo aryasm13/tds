@@ -50,7 +50,7 @@ async def telegram_session(api_id, api_hash):
 
 def push_code():
     if sh("gh", "repo", "view", REPO, check=False).returncode:
-        sh("gh", "repo", "create", REPO, "--private", "--description", "My TDS Project 2 Telegram agent")
+        sh("gh", "repo", "create", REPO, "--public", "--description", "My TDS Project 2 Telegram agent")
         print(f"Created private repo {REPO}.")
     if not (CLONE / ".git").exists():
         CLONE.parent.mkdir(parents=True, exist_ok=True)
@@ -63,7 +63,7 @@ def push_code():
                                      "aryasm13/tds under PROJECT2/agent/.\n", encoding="utf-8")
     sh("git", "add", "-A", cwd=CLONE)
     if sh("git", "diff", "--cached", "--quiet", check=False, cwd=CLONE).returncode:
-        sh("git", *AUTHOR, "commit", "-m", "Agent code and 10-minute workflow", cwd=CLONE)
+        sh("git", *AUTHOR, "commit", "-m", "Agent code and always-on workflow", cwd=CLONE)
         sh("git", "push", "-u", "origin", "HEAD", cwd=CLONE)
     print("Agent code is on GitHub.")
 

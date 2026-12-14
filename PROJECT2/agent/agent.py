@@ -79,6 +79,14 @@ TOOLS = [
 ]
 
 
+QUIET = bool(os.environ.get("AGENT_QUIET"))  # public CI logs: no task text, tool calls or answers
+
+
+def detail(*a):
+    if not QUIET:
+        log(*a)
+
+
 def log(*a):
     print(datetime.now(IST).strftime("[%Y-%m-%d %H:%M:%S IST]"), *a, flush=True)
 
@@ -211,7 +219,7 @@ class Agent:
         try:
             log(f"task {slug} in chat {chat}: solving ({tries} tries used today)")
             result = await self.solve(chat, task, slug, tries)
-            log(f"task {slug}: {result}")
+            log(f"task {slug}: {result.split(' ')[0] if QUIET else result}")
             await self.notify(f"P2 agent · {slug}\n{result}")
         except Exception as e:  # keep going with other tasks
             log(f"task {slug}: error {type(e).__name__}: {e}")
@@ -246,7 +254,7 @@ class Agent:
                 except json.JSONDecodeError:
                     args = {}
                 out, finish = "", None
-                log(f"  {name} {json.dumps(args)[:300]}")
+                detail(f"  {name} {json.dumps(args)[:300]}")
                 if name == "run_shell":
                     out = await asyncio.to_thread(run_shell, work, args.get("command", ""), args.get("timeout", 120))
                 elif name == "write_file":
@@ -300,7 +308,7 @@ class Agent:
                 elif name == "skip":
                     finish = f"skipped: {args.get('reason', '')[:300]}"
                     out = "ok"
-                log(f"    -> {out[:300]!r}")
+                detail(f"    -> {out[:300]!r}")
                 msgs.append({"role": "tool", "tool_call_id": c["id"], "content": out[:12000]})
                 if finish:
                     shutil.rmtree(work, ignore_errors=True)
@@ -331,6 +339,7 @@ async def main():
     mode.add_argument("--once", action="store_true", help="handle open tasks, then exit")
     mode.add_argument("--listen", action="store_true", help="stay connected and handle tasks as they arrive")
     ap.add_argument("--hours", type=float, default=12, help="how far back --once looks for tasks (default 12)")
+    ap.add_argument("--minutes", type=float, default=0, help="--listen: stop after this many minutes (0 = never)")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     missing = [k for k in ("TG_API_ID", "TG_API_HASH", "TG_SESSION", "AIPIPE_TOKEN") if not os.environ.get(k)]
@@ -352,8 +361,22 @@ async def main():
         async def on_new(ev):
             if (slug := agent.slug_of(ev.message)):
                 asyncio.create_task(agent.handle(ev.chat_id, ev.message, slug))
-        log("listening")
-        await client.run_until_disconnected()
+        async def rescan():  # in case an update is missed after a reconnect
+            while True:
+                await asyncio.sleep(300)
+                try:
+                    for chat, m, slug in await agent.open_tasks(6):
+                        asyncio.create_task(agent.handle(chat, m, slug))
+                except Exception as e:
+                    log(f"rescan failed: {type(e).__name__}")
+        asyncio.create_task(rescan())
+        log(f"listening{f' for {a.minutes:g} minutes' if a.minutes else ''}")
+        try:
+            await asyncio.wait_for(client.run_until_disconnected(), a.minutes * 60 if a.minutes else None)
+        except asyncio.TimeoutError:
+            log("listen time is up")
+        while agent.busy:  # let a task that is being solved finish
+            await asyncio.sleep(5)
     await agent.http.aclose()
     await client.disconnect()
 

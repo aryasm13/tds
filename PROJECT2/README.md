@@ -72,12 +72,15 @@ own Telegram account:
 - It never touches human-decision games (guesses, splits, attendance) and skips tasks that need a decision.
 - After each task it posts a summary to Saved Messages, so the result is waiting in the morning.
 
-It runs on GitHub Actions every 10 minutes from a **private** repo, so it works with the laptop shut. One
-run at a time: Telegram revokes a session that's used from two places at once.
+It runs on GitHub Actions, so it works with the laptop shut. Each run stays signed in and listens for about
+5h45m, then starts the next run, so a task is answered within seconds. (A plain 10-minute schedule wasn't enough:
+GitHub skipped every scheduled run for hours, and a test task only stays open for 10 minutes.) The repo is public
+because public repos get unlimited Actions minutes, so the logs are quiet: no task text, tool calls or answers.
+One run at a time, because Telegram revokes a session that's used from two places at once.
 
 Setup, once: get `api_id` and `api_hash` at [my.telegram.org](https://my.telegram.org) → API development
 tools, have `gh auth login` done, then double-click `agent/start_agent.bat`. It signs in to Telegram (phone,
-code, 2-step password), creates the private repo, stores the session and tokens as Actions secrets (piped
+code, 2-step password), creates the agent repo, stores the session and tokens as Actions secrets (piped
 straight to `gh`, never written to disk), and starts the first run. Test with `/test_agent` in the bot.
 
 Tests: `uv run --with pytest --with telethon --with httpx pytest PROJECT2/agent -q`.

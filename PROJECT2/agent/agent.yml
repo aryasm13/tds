@@ -1,18 +1,22 @@
-# Copied to .github/workflows/agent.yml in the private agent repo by setup.py.
-# Every 10 minutes: sign in as me, answer any open @tdsiitmbot task, exit. One run at a time, because a
-# Telegram session used from two places at once gets revoked.
+# Copied to .github/workflows/agent.yml in the agent repo by setup.py.
+# Each run stays signed in and answers @tdsiitmbot tasks for ~5h45m, then starts the next run, so the agent is
+# always listening. The schedule is only a fallback. One run at a time: a Telegram session used from two places
+# at once gets revoked. Logs are quiet (AGENT_QUIET): no task text or answers, because the repo is public.
 name: P2 agent
 on:
   schedule:
-    - cron: "4-59/10 * * * *"
+    - cron: "7-59/15 * * * *"
   workflow_dispatch:
 concurrency:
   group: p2-agent
   cancel-in-progress: false
+permissions:
+  actions: write
+  contents: read
 jobs:
   agent:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 358
     steps:
       - name: Stop after Project 2 closes
         id: open
@@ -21,12 +25,19 @@ jobs:
         if: steps.open.outputs.go
       - uses: astral-sh/setup-uv@v5
         if: steps.open.outputs.go
-      - name: Answer open tasks
+      - name: Listen and answer tasks
+        id: listen
         if: steps.open.outputs.go
-        run: uv run agent.py --once --hours 12
+        run: uv run agent.py --listen --minutes 340
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
           TG_SESSION: ${{ secrets.TG_SESSION }}
           AIPIPE_TOKEN: ${{ secrets.AIPIPE_TOKEN }}
           AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+          AGENT_QUIET: "1"
+      - name: Start the next run
+        if: steps.listen.outcome == 'success'
+        run: gh workflow run agent.yml -R "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
