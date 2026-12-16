@@ -15,6 +15,13 @@ short time and wants the exact revenue behind an interactive chart.
 |---|--------|------------|--------------|
 | 1 | – | Funny Singing Review: pick the funnier ROE recording in 8 pairs, on the exam page | Synced automatically |
 | 2 | [`02/`](02/) | Watcher + browser extraction + publisher for the night chart, with a Claude Code fallback | GitHub permalink to `report.json` |
+| 3 | `03/` | 10-second silent HTML ad for a ₹349, 700 ml, three-compartment lunch box (CSS animation, no JS) | HTML upload, < 100 KB |
+| 4 | `04/` | SHRUG poster: one finding, a static SVG poster built by `make_poster.py`, and a DuckDB query that checks it | HTML + sentence + SQL |
+| 5 | `05/` | A < 1 KB prompt for the Pi coding agent (GPT-6 Luna) to write a 10-second canvas animation | Prompt text |
+| 6 | – | Judge classmates' work: 8 ads, 8 posters, 8 animations, 19–20 Dec | On the exam page |
+
+Folders 3–5 are classmates-vs-classmates creative entries, so I keep them out of the repo (`.gitignore`) until
+the peer review closes on 20 Dec, and add them after.
 
 The reports themselves go to a separate public repo, [aryasm13/tds-ga6-night-chart](https://github.com/aryasm13/tds-ga6-night-chart),
 because the grader wants `report.json`, `README.md` and `extract.txt` together at one commit.
