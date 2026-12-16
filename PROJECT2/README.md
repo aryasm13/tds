@@ -69,6 +69,10 @@ own Telegram account:
 - An LLM through AI Pipe (default `gpt-4.1`) solves it in a fresh temp folder with a shell, submits by
   replying to the task, reads the bot's verdict and retries while tries are left. Secrets are stripped from
   the shell's environment.
+- The task's attached file is saved in that folder (an image is also shown to the model), and links hidden
+  behind words and the bot's buttons are listed with the task. The model can also fetch files from other
+  messages, press a button, send the bot a `/command` (never `/answer`) and answer with a file. Answers go
+  as plain text, so Markdown can't change them (`__init__` stays `__init__`).
 - It never touches human-decision games (guesses, splits, attendance) and skips tasks that need a decision.
 - After each task it posts a summary to Saved Messages, so the result is waiting in the morning.
 

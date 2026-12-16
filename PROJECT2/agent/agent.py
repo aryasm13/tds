@@ -9,9 +9,9 @@
     uv run agent.py --once --dry-run   # solve but don't send anything
 
 A task is a bot message that says "Reply to this message to submit to SLUG". For each open one, an LLM (AI Pipe)
-works in a fresh temp folder with a shell, submits by replying to the task, reads the bot's verdict and retries
-while tries are left. Human-decision games (guesses, splits, attendance) are never touched. A summary of every
-task goes to Saved Messages.
+works in a fresh temp folder with a shell and the task's attached file, hidden links and buttons, submits (text or
+a file) by replying to the task, reads the bot's verdict and retries while tries are left. Human-decision games
+(guesses, splits, attendance) are never touched. A summary of every task goes to Saved Messages.
 
 Env: TG_API_ID, TG_API_HASH, TG_SESSION (a Telethon StringSession), AIPIPE_TOKEN,
      optional AGENT_MODEL (default gpt-4.1), AGENT_SKIP (extra slugs to leave alone, comma separated).
@@ -19,6 +19,7 @@ Never run two copies with the same TG_SESSION at once: Telegram revokes a sessio
 """
 import argparse
 import asyncio
+import base64
 import json
 import os
 import re
@@ -32,6 +33,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 from telethon import TelegramClient, events
 from telethon.sessions import StringSession
+from telethon.tl.types import MessageEntityTextUrl, MessageMediaDocument, MessageMediaPhoto
 
 BOT = "tdsiitmbot"
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -46,6 +48,8 @@ SECRET_ENV = ("TG_", "AIPIPE", "OPENAI", "GITHUB_TOKEN", "GH_", "ACTIONS_")
 MODEL = os.environ.get("AGENT_MODEL") or "gpt-4.1"
 LLM_URL = (os.environ.get("AI_BASE_URL") or "https://aipipe.org/openai/v1").rstrip("/") + "/chat/completions"
 MAX_STEPS, MAX_TRIES = 30, 3
+MAX_FILE, MAX_IMAGE = 50_000_000, 2_000_000  # bytes: largest download, largest image shown to the model
+IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 
 SYSTEM = """You are Arya's autonomous agent for the IIT Madras "Tools in Data Science" Project 2 Telegram bot.
 Arya is asleep. Solve the task below exactly as written, using the tools. Work in the current folder.
@@ -56,6 +60,12 @@ Arya is asleep. Solve the task below exactly as written, using the tools. Work i
 - submit sends the answer as a reply to the task and returns the bot's verdict. Send only what the task asks
   for (e.g. just the hash), unless it invites something optional. If the verdict says incorrect, find the
   mistake and submit again; tries are limited, so never submit a blind guess.
+- Links hidden behind words, the bot's buttons and an attached file are listed under the task. An attached file
+  is already saved in the folder, and an attached image is shown to you. For a file in another message (see
+  read_chat) use download_attachment; to look at an image file use view_image.
+- If the task wants a file as the answer, use submit_file. If it says to send the bot a /command first (to get
+  data, start a round, etc.), use message_bot. click_button presses a bot button; a press can count as an
+  answer, so treat it like submit.
 - Exact text: create files with write_file, never with echo (echo adds a newline), then check the bytes with
   `od -c FILE | tail -3` before hashing or using them.
 - After an "Incorrect" verdict, don't resubmit a variant of the same value: redo the work from scratch, find
@@ -75,6 +85,16 @@ TOOLS = [
      "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}},
     {"type": "function", "function": {"name": "submit", "description": "Submit the answer as a reply to the task message and get the bot's verdict.",
      "parameters": {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]}}},
+    {"type": "function", "function": {"name": "submit_file", "description": "Submit a file from the task folder (sent as a document, with an optional caption) as a reply to the task message, and get the bot's verdict. Uses a try, like submit.",
+     "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "caption": {"type": "string"}}, "required": ["path"]}}},
+    {"type": "function", "function": {"name": "download_attachment", "description": "Save the file or photo attached to a message in this chat into the task folder (default: the task message).",
+     "parameters": {"type": "object", "properties": {"message_id": {"type": "integer"}}}}},
+    {"type": "function", "function": {"name": "view_image", "description": "Look at an image file (png, jpg, gif, webp, up to 2 MB) from the task folder.",
+     "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}},
+    {"type": "function", "function": {"name": "click_button", "description": "Press a button (by its label) on a bot message in this chat (default: the task message) and see what the bot does. A press can count as an answer.",
+     "parameters": {"type": "object", "properties": {"text": {"type": "string"}, "message_id": {"type": "integer"}}, "required": ["text"]}}},
+    {"type": "function", "function": {"name": "message_bot", "description": "Send a /command (not /answer) to the bot in the private chat, e.g. one the task says to send to get data, and get its replies.",
+     "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}},
     {"type": "function", "function": {"name": "skip", "description": "Leave the task for Arya (human decision, impossible, or unsafe).",
      "parameters": {"type": "object", "properties": {"reason": {"type": "string"}}, "required": ["reason"]}}},
 ]
@@ -131,6 +151,73 @@ def task_deadline(text, sent):
         except ValueError:
             return None
     return None
+
+
+def inside(work, rel):
+    """rel as a path in the task folder, or None if it points outside it."""
+    path = os.path.normpath(os.path.join(work, str(rel or "")))
+    return path if path.startswith(os.path.join(os.path.normpath(work), "")) else None
+
+
+def attached(m):
+    """True if the message carries a file or photo (a link preview's picture doesn't count)."""
+    return isinstance(getattr(m, "media", None), (MessageMediaDocument, MessageMediaPhoto)) and getattr(m, "file", None) is not None
+
+
+def file_name(m):
+    """A safe name for a message's attached file."""
+    name = re.sub(r"[^\w.-]+", "_", os.path.basename(m.file.name or "")).strip("._")
+    return name or f"message-{m.id}{m.file.ext or ''}"
+
+
+def button_url(b):
+    """The link a link or web-app button opens, else None. Telethon 1.46 keeps it in button.type.url, older
+    versions in button.url."""
+    raw = getattr(b, "button", None)
+    for obj in (raw, getattr(raw, "type", None)):
+        if isinstance(u := getattr(obj, "url", None), str) and u:
+            return u
+    return None
+
+
+def extras(m):
+    """What raw_text leaves out: links behind words, buttons and an attached file. Never raises."""
+    out, text = [], getattr(m, "raw_text", None) or ""
+    try:
+        for ent, words in (m.get_entities_text() if getattr(m, "entities", None) else []):
+            if isinstance(ent, MessageEntityTextUrl) and ent.url not in text:
+                out.append(f"link: {words} -> {ent.url}")
+    except Exception:
+        pass
+    try:
+        labels = [f"[{b.text}]" + (f" -> {u}" if (u := button_url(b)) else "")
+                  for row in (getattr(m, "buttons", None) or []) for b in row]
+        if labels:
+            out.append("buttons: " + "  ".join(labels))
+    except Exception:
+        pass
+    try:
+        if attached(m):
+            out.append(f"attached file: {file_name(m)} ({m.file.mime_type}, {m.file.size} bytes)")
+    except Exception:
+        pass
+    return out
+
+
+def show(m):
+    """A message as the model sees it: its text, then what raw_text leaves out."""
+    return "\n".join([m.raw_text or "", *extras(m)]).strip()
+
+
+def image_part(path):
+    """An image file as a chat message part, or a string saying why it can't be shown."""
+    kind = IMAGES.get(os.path.splitext(path)[1].lower())
+    if not kind:
+        return "not a png, jpg, gif or webp file"
+    if (size := os.path.getsize(path)) > MAX_IMAGE:
+        return f"image too big ({size} bytes): save a smaller copy (e.g. with `uv run --with pillow python`) and view that"
+    with open(path, "rb") as f:
+        return {"type": "image_url", "image_url": {"url": f"data:{kind};base64,{base64.b64encode(f.read()).decode()}"}}
 
 
 class Agent:
@@ -245,12 +332,22 @@ class Agent:
         work = tempfile.mkdtemp(prefix=f"p2-{slug[:20]}-")
         in_group = chat != self.bot.id
         now = datetime.now(IST).strftime("%d %b %Y %H:%M IST")
-        msgs = [{"role": "system", "content": SYSTEM},
-                {"role": "user", "content": f"Now: {now}. Chat: {'my P2 group' if in_group else 'private chat with the bot'}. "
-                 f"Tries already used today: {tries} of {MAX_TRIES}.\n\nTask (slug {slug}):\n{task.raw_text}"
+        body, images = show(task), []
+        if attached(task):  # save it now, so the model starts with the file in its folder
+            try:
+                path, note = await self.save_file(task, work)
+                if path and not isinstance(part := image_part(path), str):
+                    images.append(part)
+            except Exception as e:
+                note = f"the attached file wasn't saved ({type(e).__name__}); try download_attachment"
+            body += f"\n({note})"
+        first = (f"Now: {now}. Chat: {'my P2 group' if in_group else 'private chat with the bot'}. "
+                 f"Tries already used today: {tries} of {MAX_TRIES}.\n\nTask (slug {slug}, message {task.id}):\n{body}"
                  + (f"\n\nsubmit only the value that replaces the placeholder: it is sent as `{self.command_of(task)} <value>`."
-                    if self.command_of(task) else "")}]
-        verdicts, sent_group = [], 0
+                    if self.command_of(task) else ""))
+        msgs = [{"role": "system", "content": SYSTEM},
+                {"role": "user", "content": [{"type": "text", "text": first}, *images] if images else first}]
+        verdicts, sent_group, presses, commands = [], 0, 0, 0
         for _ in range(MAX_STEPS):
             r = await self.http.post(LLM_URL, headers={"Authorization": f"Bearer {os.environ['AIPIPE_TOKEN']}"},
                                      json={"model": MODEL, "messages": msgs, "tools": TOOLS, "temperature": 0})
@@ -261,6 +358,7 @@ class Agent:
             if not calls:
                 msgs.append({"role": "user", "content": "Continue: use the tools, then submit or skip."})
                 continue
+            shown = []  # images the model asked to see; they go after this turn's tool results
             for c in calls:
                 name = c["function"]["name"]
                 try:
@@ -269,71 +367,167 @@ class Agent:
                     args = {}
                 out, finish = "", None
                 detail(f"  {name} {json.dumps(args)[:300]}")
-                if name == "run_shell":
-                    out = await asyncio.to_thread(run_shell, work, args.get("command", ""), args.get("timeout", 120))
-                elif name == "write_file":
-                    path = os.path.normpath(os.path.join(work, args.get("path", "")))
-                    if not path.startswith(os.path.normpath(work)):
-                        out = "path must stay inside the task folder"
-                    else:
-                        os.makedirs(os.path.dirname(path), exist_ok=True)
-                        with open(path, "w", encoding="utf-8", newline="") as f:
-                            f.write(args.get("content", ""))
-                        out = f"wrote {len(args.get('content', '').encode())} bytes to {args.get('path')}"
-                elif name == "read_chat":
-                    lim = max(1, min(int(args.get("limit") or 15), 50))
-                    rows = []
-                    async for m in self.client.iter_messages(chat, limit=lim):
-                        who = "bot" if m.sender_id == self.bot.id else "me" if m.out else "teammate"
-                        rows.append(f"[{m.id} {who}{' reply-to ' + str(m.reply_to_msg_id) if m.reply_to_msg_id else ''}] {m.raw_text or ''}")
-                    out = "\n\n".join(reversed(rows))
-                elif name == "send_group_message":
-                    if not in_group:
-                        out = "not a group task"
-                    elif sent_group >= 3:
-                        out = "message limit reached"
-                    elif self.dry:
-                        out = "dry run: not sent"
-                    else:
-                        await self.client.send_message(chat, args.get("text", "")[:1000])
-                        sent_group += 1
-                        out = "sent"
-                elif name == "submit":
-                    answer = str(args.get("answer", "")).strip()
-                    if (cmd := self.command_of(task)):  # the harness adds the command itself
-                        answer = re.sub(rf"^{re.escape(cmd)}(@\w+)?\s*", "", answer).strip()
-                    if not answer:
-                        out = "empty answer"
-                    elif tries >= MAX_TRIES:
-                        out = "no tries left today"
-                        finish = f"stopped: no tries left. Verdicts: {verdicts}"
-                    elif self.dry:
-                        out = "dry run: not sent"
-                        finish = f"dry run, would submit: {answer[:200]}"
-                    else:
-                        tries += 1
-                        verdict = await self.submit(chat, task, answer)
-                        verdicts.append(verdict[:200])
-                        out = f"bot verdict: {verdict}"
-                        if CORRECT.search(verdict):
-                            finish = f"CORRECT with: {answer[:200]}\nbot: {verdict[:300]}"
+                try:
+                    if name == "run_shell":
+                        out = await asyncio.to_thread(run_shell, work, args.get("command", ""), args.get("timeout", 120))
+                    elif name == "write_file":
+                        if not (path := inside(work, args.get("path"))):
+                            out = "path must stay inside the task folder"
+                        else:
+                            os.makedirs(os.path.dirname(path), exist_ok=True)
+                            with open(path, "w", encoding="utf-8", newline="") as f:
+                                f.write(args.get("content", ""))
+                            out = f"wrote {len(args.get('content', '').encode())} bytes to {args.get('path')}"
+                    elif name == "read_chat":
+                        lim = max(1, min(int(args.get("limit") or 15), 50))
+                        rows = []
+                        async for m in self.client.iter_messages(chat, limit=lim):
+                            who = "bot" if m.sender_id == self.bot.id else "me" if m.out else "teammate"
+                            rows.append(f"[{m.id} {who}{' reply-to ' + str(m.reply_to_msg_id) if m.reply_to_msg_id else ''}] {show(m)}")
+                        out = "\n\n".join(reversed(rows))
+                    elif name == "send_group_message":
+                        if not in_group:
+                            out = "not a group task"
+                        elif sent_group >= 3:
+                            out = "message limit reached"
+                        elif self.dry:
+                            out = "dry run: not sent"
+                        else:
+                            await self.client.send_message(chat, args.get("text", "")[:1000], parse_mode=None)
+                            sent_group += 1
+                            out = "sent"
+                    elif name == "download_attachment":
+                        mid = int(args.get("message_id") or task.id)
+                        m = task if mid == task.id else await self.client.get_messages(chat, ids=mid)
+                        out = (await self.save_file(m, work))[1] if m else f"no message {mid} in this chat"
+                    elif name == "view_image":
+                        path = inside(work, args.get("path"))
+                        if not path or not os.path.isfile(path):
+                            out = "no such file in the task folder"
+                        elif isinstance(part := image_part(path), str):
+                            out = part
+                        else:
+                            shown.append({"role": "user", "content": [{"type": "text", "text": f"view_image {args.get('path')}:"}, part]})
+                            out = "the image follows the tool results"
+                    elif name == "click_button":
+                        if self.dry:
+                            out = "dry run: not pressed"
+                        elif presses >= 3:
+                            out = "button limit reached for this task"
+                        else:
+                            presses += 1
+                            out = await self.press(chat, int(args.get("message_id") or task.id), str(args.get("text", "")))
+                    elif name == "message_bot":
+                        text = str(args.get("text", "")).strip()
+                        if not text.startswith("/") or re.match(r"/answer\b", text, re.I):
+                            out = "only /commands, never /answer: answers go through submit"
+                        elif commands >= 5:
+                            out = "message limit reached for this task"
+                        elif self.dry:
+                            out = "dry run: not sent"
+                        else:
+                            commands += 1
+                            out = await self.ask_bot(text)
+                    elif name in ("submit", "submit_file"):
+                        cmd = self.command_of(task)
+                        file = inside(work, args.get("path")) if name == "submit_file" else None
+                        answer = str(args.get("answer" if name == "submit" else "caption") or "").strip()
+                        if cmd:  # the harness adds the command itself
+                            answer = re.sub(rf"^{re.escape(cmd)}(@\w+)?\s*", "", answer).strip()
+                        what = (f"file {os.path.basename(file)}" + (f" with caption {answer[:100]}" if answer else "")) if file else answer[:200]
+                        if name == "submit_file" and (cmd or not file or not os.path.isfile(file)):
+                            out = "this task takes a text answer: use submit" if cmd else "no such file in the task folder"
+                        elif not answer and not file:
+                            out = "empty answer"
                         elif tries >= MAX_TRIES:
-                            finish = f"wrong after {tries} tries. Last answer: {answer[:200]}\nbot: {verdict[:300]}"
-                elif name == "skip":
-                    finish = f"skipped: {args.get('reason', '')[:300]}"
-                    out = "ok"
+                            out = "no tries left today"
+                            finish = f"stopped: no tries left. Verdicts: {verdicts}"
+                        elif self.dry:
+                            out = "dry run: not sent"
+                            finish = f"dry run, would submit: {what}"
+                        else:
+                            tries += 1
+                            verdict = await (self.submit(chat, task, answer, file=file) if file else self.submit(chat, task, answer))
+                            verdicts.append(verdict[:200])
+                            out = f"bot verdict: {verdict}"
+                            if CORRECT.search(verdict):
+                                finish = f"CORRECT with: {what}\nbot: {verdict[:300]}"
+                            elif tries >= MAX_TRIES:
+                                finish = f"wrong after {tries} tries. Last answer: {what}\nbot: {verdict[:300]}"
+                    elif name == "skip":
+                        finish = f"skipped: {args.get('reason', '')[:300]}"
+                        out = "ok"
+                    else:
+                        out = f"no tool called {name}"
+                except ConnectionError:  # Telegram is gone: end the task, handle() retries it after a pause
+                    raise
+                except Exception as e:  # anything else is reported to the model, which can work around it
+                    out = f"tool error: {type(e).__name__}: {str(e)[:500]}"
                 detail(f"    -> {out[:300]!r}")
                 msgs.append({"role": "tool", "tool_call_id": c["id"], "content": out[:12000]})
                 if finish:
                     shutil.rmtree(work, ignore_errors=True)
                     return finish
+            msgs.extend(shown)
         shutil.rmtree(work, ignore_errors=True)
         return f"gave up after {MAX_STEPS} steps. Verdicts: {verdicts}"
 
-    async def submit(self, chat, task, answer):
+    async def save_file(self, m, work):
+        """Save a message's attached file into the task folder: (path or None, a line for the model)."""
+        if not attached(m):
+            return None, f"message {m.id} has no attached file"
+        if (m.file.size or 0) > MAX_FILE:
+            return None, f"the file of message {m.id} is too big ({m.file.size} bytes)"
+        data = await m.download_media(file=bytes)
+        if data is None:
+            return None, f"the file of message {m.id} couldn't be downloaded"
+        path = os.path.join(work, file_name(m))
+        with open(path, "wb") as f:
+            f.write(data)
+        return path, f"the file of message {m.id} is saved in the folder as {os.path.basename(path)} ({len(data)} bytes)"
+
+    async def press(self, chat, message_id, text):
+        """Press a button on a bot message and report what the bot did."""
+        m = await self.client.get_messages(chat, ids=message_id)
+        buttons = [b for row in ((m.buttons or []) if m is not None and m.sender_id == self.bot.id else []) for b in row]
+        b = next((b for b in buttons if b.text.strip().lower() == text.strip().lower()), None)
+        if b is None:
+            return f"no such button; the buttons are: {', '.join(x.text for x in buttons)}" if buttons else f"message {message_id} has no bot buttons"
+        if (url := button_url(b)):
+            return f"that button only opens {url} (fetch it with run_shell if needed)"
+        last = await self.client.get_messages(chat, limit=1)
+        res = await b.click()
+        await asyncio.sleep(4)
+        lines = [f"pressed [{b.text}]" + (f"; the bot's popup: {res.message}" if getattr(res, "message", None) else "")]
+        now = await self.client.get_messages(chat, ids=message_id)
+        if now is not None and show(now) != show(m):
+            lines.append(f"message {message_id} now reads:\n{show(now)}")
+        async for x in self.client.iter_messages(chat, min_id=last[0].id if last else message_id, reverse=True, limit=10):
+            if x.sender_id == self.bot.id and x.id != message_id:
+                lines.append(f"new bot message {x.id}:\n{show(x)}")
+        return "\n".join(lines)
+
+    async def ask_bot(self, text):
+        """Send a /command to the bot in the private chat; return its replies once no more arrive."""
+        sent = await self.client.send_message(self.bot, text[:300], parse_mode=None)
+        got = []
+        for _ in range(12):
+            await asyncio.sleep(3)
+            new = [x async for x in self.client.iter_messages(self.bot, min_id=sent.id, reverse=True, limit=10)
+                   if x.sender_id == self.bot.id]
+            if new and len(new) == len(got):
+                break
+            got = new
+        return "\n\n".join(f"[{x.id} bot] {show(x)}" for x in got) or "(no reply within 36 seconds)"
+
+    async def submit(self, chat, task, answer, file=None):
         cmd = self.command_of(task)
-        sent = await (self.client.send_message(chat, f"{cmd} {answer}") if cmd
-                      else self.client.send_message(chat, answer, reply_to=task.id))
+        if file:
+            sent = await self.client.send_file(chat, file, caption=answer or None, reply_to=task.id, force_document=True, parse_mode=None)
+        elif cmd:
+            sent = await self.client.send_message(chat, f"{cmd} {answer}", parse_mode=None)
+        else:
+            sent = await self.client.send_message(chat, answer, reply_to=task.id, parse_mode=None)
         for _ in range(40):
             await asyncio.sleep(3)
             async for m in self.client.iter_messages(chat, min_id=sent.id, reverse=True, limit=20):
