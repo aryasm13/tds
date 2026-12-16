@@ -44,6 +44,7 @@ WITHIN = re.compile(r"within (\d+) minutes?", re.I)
 DEADLINE = re.compile(r"Deadline:\s*(\d{1,2}\s+\w{3})\w*,?\s+(\d{1,2}:\d{2}\s*[ap]m)\s*IST", re.I)
 SKIP = ("attendance", "participation", "split", "guess")
 CORRECT = re.compile(r"^\s*(correct\b|you finished|you.ve already completed)", re.I | re.M)
+STATUS = re.compile(r"Total marks earned", re.I)
 CLOSED = re.compile(r"submissions are closed|no longer accept|deadline has passed|— results|- results", re.I)
 SECRET_ENV = ("TG_", "AIPIPE", "OPENAI", "GITHUB_TOKEN", "GH_", "ACTIONS_")
 # In CI the model's commands run as this separate user: no sudo, no access to this process's environment (the
@@ -328,7 +329,7 @@ class Agent:
         # /games and /open re-post a task, so count replies to every copy of it
         copies = {task.id}
         async for m in self.client.iter_messages(chat, search=f"submit to {slug}", limit=50):
-            if m.sender_id == self.bot.id:
+            if m.sender_id == self.bot.id and self.slug_of(m) == slug:  # search is loose: the status message matches too
                 copies.add(m.id)
         async for m in self.client.iter_messages(chat, min_id=min(copies) - 1, reverse=True, limit=1000):
             text = m.raw_text or ""
@@ -339,7 +340,7 @@ class Agent:
                     mine.append(m.id)
                     if m.date.astimezone(IST) >= today:
                         tries += 1
-            elif m.sender_id == self.bot.id:
+            elif m.sender_id == self.bot.id and not STATUS.search(text):  # the status lists every game, closed ones too
                 answer_to_me = mine and (m.reply_to_msg_id in mine or chat == self.bot.id)
                 if answer_to_me and CORRECT.search(text):
                     done = True

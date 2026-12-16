@@ -352,3 +352,22 @@ def test_the_model_cannot_send_secrets(monkeypatch):
     result = asyncio.run(a.solve(-100, task, "group-1", 0))  # a group chat
     outs = [next(m["content"] for m in requests[i] if m.get("tool_call_id") == f"c{i}") for i in (1, 2, 3)]
     assert all(o.startswith("refused") for o in outs) and client.sent == [] and result.startswith("skipped")
+
+
+def test_the_status_message_does_not_finish_a_task():
+    """The bot's status lists every game ("Submissions are closed", "Use /test_agent ..."): it must not count as a verdict."""
+    status = ("TDS 2026-09 Project 2\n\nTotal marks earned: 1.058\n\nAttendance · 0 marks\nCompleted · Submissions are closed.\n\n"
+              "Participation Guess 3 · 1 mark\nAttempted · Submit by the end of Sunday.\n\nUse /test_agent to test it.")
+    task_text = ("Agent test (0 marks). Write this exact line to a file without a newline:\n\nPractice task x\n\n"
+                 "Run git hash-object on the file. Send /test_agent HASH within 10 minutes.")
+    old_status, task, new_status = FakeMsg(10, status), FakeMsg(11, task_text), FakeMsg(12, status)
+
+    class Client:
+        async def iter_messages(self, chat, min_id=0, reverse=False, limit=None, search=None, **kw):
+            for m in ([old_status, new_status] if search else [old_status, task, new_status]):
+                if m.id > min_id:
+                    yield m
+
+    a = agent.Agent(Client(), types.SimpleNamespace(id=1), types.SimpleNamespace(id=2), dry_run=True)
+    assert a.slug_of(task) == "test_agent"
+    assert asyncio.run(a.state(2, task, "test_agent")) == (False, 0)
