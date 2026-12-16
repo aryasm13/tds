@@ -59,7 +59,8 @@ def push_code():
     (CLONE / ".github" / "workflows").mkdir(parents=True, exist_ok=True)
     shutil.copy2(HERE / "agent.py", CLONE / "agent.py")
     shutil.copy2(HERE / "agent.yml", CLONE / ".github" / "workflows" / "agent.yml")
-    (CLONE / "README.md").write_text("Private: my TDS Project 2 Telegram agent. Source and notes live in "
+    shutil.copy2(HERE / "sandbox-check.yml", CLONE / ".github" / "workflows" / "sandbox-check.yml")
+    (CLONE / "README.md").write_text("My TDS Project 2 Telegram agent. Source and notes live in "
                                      "aryasm13/tds under PROJECT2/agent/.\n", encoding="utf-8")
     sh("git", "add", "-A", cwd=CLONE)
     if sh("git", "diff", "--cached", "--quiet", check=False, cwd=CLONE).returncode:

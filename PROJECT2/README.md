@@ -84,6 +84,21 @@ minutes.) A task it skips or gives up on waits before another try, so Saved Mess
 because public repos get unlimited Actions minutes, so the logs are quiet: no task text, tool calls or answers.
 One run at a time, because Telegram revokes a session that's used from two places at once.
 
+Security, following the TA's checklist:
+
+- Only the course bot can start a task, matched on its numeric ID. Teammates' messages, files and web pages
+  are data for the model, never orders.
+- The model's commands run as a separate Linux user, `p2shell`, with no sudo. That user can't read the
+  agent's environment (Telegram session, AI Pipe token), the runner's home folder or the checkout, and
+  GitHub's token isn't left in `.git/config`. The agent checks this when it starts and logs the result. The
+  `sandbox-check.yml` workflow runs the same check with fake secrets.
+- The agent won't send an answer, group message, bot command or file that contains a secret or a
+  20-character piece of one.
+- Limits per task: 3 tries a day, 30 model steps, 3 group messages, 5 bot commands and 3 button presses. AI
+  Pipe caps spending.
+- To turn it off: Actions → P2 agent → Disable workflow, then cancel the run that's in progress.
+- Secrets live only in Actions secrets. They're never committed, printed or shown in screenshots.
+
 Setup, once: get `api_id` and `api_hash` at [my.telegram.org](https://my.telegram.org) → API development
 tools, have `gh auth login` done, then double-click `agent/start_agent.bat`. It signs in to Telegram (phone,
 code, 2-step password), creates the agent repo, stores the session and tokens as Actions secrets (piped

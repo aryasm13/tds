@@ -1,0 +1,50 @@
+# Copied to .github/workflows/sandbox-check.yml in the agent repo. Run it by hand after changing the shell
+# sandbox: it sets the runner up like agent.yml, with fake secrets and no Telegram, and checks that the model's
+# commands work but can't see those secrets, the runner's home folder or sudo.
+name: Shell sandbox check
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+      - name: Separate user for the model's commands
+        run: |
+          sudo useradd --create-home --shell /bin/bash p2shell
+          chmod 700 "$HOME"
+      - name: Check the sandbox
+        run: uv run agent.py --check-sandbox
+        env:
+          AGENT_SHELL_USER: p2shell
+          TG_SESSION: fake-session-for-the-sandbox-check
+          AIPIPE_TOKEN: fake-token-for-the-sandbox-check
+      - name: Check real work in the sandbox
+        run: |
+          uv run --with telethon --with httpx python - <<'PY'
+          import importlib.util, os
+          spec = importlib.util.spec_from_file_location("agent", "agent.py")
+          agent = importlib.util.module_from_spec(spec); spec.loader.exec_module(agent)
+          work = agent.new_workdir("check")
+          path = os.path.join(work, "sub", "in.txt")
+          os.makedirs(os.path.dirname(path)); open(path, "w").write("hello")
+          agent.share(work, path)
+          out = agent.run_shell(work, "id -un; cat sub/in.txt; echo more >> sub/in.txt; git init -q r && cd r && "
+                                      "printf x > f && git add f && git commit -qm f && git log --format=%an; "
+                                      "uv run --no-project --with httpx python -c 'import httpx; print(\"httpx\", httpx.__version__)'; "
+                                      "curl -sI https://example.com | head -1; node --version", 180)
+          print(out)
+          assert "p2shell" in out and "hello" in out and "P2 Agent" in out and "httpx" in out, out
+          assert open(path).read() == "hellomore\n"
+          slow = agent.run_shell(work, "sleep 9; echo late", 3)
+          print(slow)
+          assert "exit 124" in slow and "late" not in slow, "the 3-second timeout should stop 'sleep 9'"
+          print("real work in the sandbox: ok")
+          PY
+        env:
+          AGENT_SHELL_USER: p2shell

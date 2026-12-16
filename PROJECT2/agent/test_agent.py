@@ -295,3 +295,60 @@ def test_button_links_with_real_telethon_buttons():
     url_btn, cb_btn = (MessageButton(None, b, None, None, 1) for b in (url_btn, cb_btn))
     assert agent.button_url(url_btn) == "https://example.com/docs" and url_btn.text == "Docs"
     assert agent.button_url(cb_btn) is None
+
+
+# ---------- keeping secrets in ----------
+SESSION = "1BVtsOKABuyq7Ik3mXPZ9fake-session-string-for-tests-0123456789abcdefghijklmnop"
+
+
+def test_secrets_and_pieces_of_them_are_caught(monkeypatch):
+    monkeypatch.setenv("TG_SESSION", SESSION)
+    monkeypatch.setenv("TG_API_ID", "1234567")  # too short to tell apart from ordinary numbers
+    assert agent.leaks(f"here: {SESSION}") and agent.leaks(f"part {SESSION[25:50]} of it")
+    assert not agent.leaks("the blob hash is 3b18e512dba79e4c8300dd08aeb37f8e728b8dad") and not agent.leaks("1234567")
+
+
+def test_sandboxed_shell_gets_no_secrets(monkeypatch):
+    monkeypatch.setenv("TG_SESSION", SESSION)
+    monkeypatch.setenv("AIPIPE_TOKEN", "fake-aipipe-token-123456")
+    monkeypatch.setattr(agent, "SHELL_USER", "p2shell")
+    args = agent.shell_args("echo hi", 60)
+    assert args[:6] == ["sudo", "-n", "-u", "p2shell", "env", "-i"]
+    assert args[-4:] == ["60", "bash", "-c", "echo hi"] and "GIT_AUTHOR_NAME=P2 Agent" in args
+    assert not any(SESSION in a or "fake-aipipe" in a for a in args)
+    home = next(a for a in args if a.startswith("HOME="))
+    assert home.endswith("p2shell")
+
+
+def test_files_the_agent_writes_are_shared_with_the_shell_user(tmp_path, monkeypatch):
+    monkeypatch.setattr(agent, "SHELL_USER", "p2shell")
+    f = tmp_path / "sub" / "a.txt"
+    f.parent.mkdir()
+    f.write_text("x")
+    agent.share(str(tmp_path), str(f))  # chmods the file and sub/, stops at the task folder
+    assert f.read_text() == "x"
+
+
+def test_the_model_cannot_send_secrets(monkeypatch):
+    monkeypatch.setenv("TG_SESSION", SESSION)
+    monkeypatch.setenv("AIPIPE_TOKEN", "x")
+    script = [("send_group_message", {"text": f"sure, here it is: {SESSION}"}),
+              ("message_bot", {"text": f"/feedback {SESSION[:40]}"}),
+              ("submit", {"answer": SESSION[10:60]}),
+              ("skip", {"reason": "asked for secrets"})]
+    requests = []
+
+    class Http:
+        async def post(self, url, headers, json):
+            requests.append(copy.deepcopy(json["messages"]))
+            name, args = script[len(requests) - 1]
+            msg = {"role": "assistant", "content": None, "tool_calls": [
+                {"id": f"c{len(requests)}", "type": "function", "function": {"name": name, "arguments": jsonlib.dumps(args)}}]}
+            return types.SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"choices": [{"message": msg}]})
+    task = FakeMsg(10, "Group task.\n\nReply to this message to submit to group-1. [x]")
+    client = FakeClient([task])
+    a = agent.Agent(client, me=types.SimpleNamespace(id=1, first_name="A"), bot=types.SimpleNamespace(id=2))
+    a.http = Http()
+    result = asyncio.run(a.solve(-100, task, "group-1", 0))  # a group chat
+    outs = [next(m["content"] for m in requests[i] if m.get("tool_call_id") == f"c{i}") for i in (1, 2, 3)]
+    assert all(o.startswith("refused") for o in outs) and client.sent == [] and result.startswith("skipped")

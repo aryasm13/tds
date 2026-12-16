@@ -24,8 +24,18 @@ jobs:
         run: '[ "$(TZ=Asia/Kolkata date +%Y%m%d)" -le 20261222 ] && echo go=1 >> "$GITHUB_OUTPUT" || true'
       - uses: actions/checkout@v4
         if: steps.open.outputs.go
+        with:
+          persist-credentials: false  # no GitHub token left in .git/config
       - uses: astral-sh/setup-uv@v5
         if: steps.open.outputs.go
+      - name: Separate user for the model's commands
+        if: steps.open.outputs.go
+        # p2shell has no sudo and can't read this job's environment (Telegram session, AI Pipe token) or home folder.
+        # If this fails the agent still runs: its own check finds no sandbox and runs commands as before.
+        continue-on-error: true
+        run: |
+          sudo useradd --create-home --shell /bin/bash p2shell
+          chmod 700 "$HOME"
       - name: Listen and answer tasks
         id: listen
         if: steps.open.outputs.go
@@ -39,6 +49,7 @@ jobs:
           AIPIPE_TOKEN: ${{ secrets.AIPIPE_TOKEN }}
           AGENT_MODEL: ${{ vars.AGENT_MODEL }}
           AGENT_QUIET: "1"
+          AGENT_SHELL_USER: p2shell
       - name: Start the next run
         if: ${{ steps.open.outputs.go && !cancelled() && steps.listen.outputs.code != '2' }}
         run: |
