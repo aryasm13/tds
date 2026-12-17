@@ -6,7 +6,7 @@ import json as jsonlib
 import os
 import subprocess
 import types
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from telethon.tl.types import MessageEntityTextUrl, MessageMediaDocument, MessageMediaPhoto
@@ -371,3 +371,202 @@ def test_the_status_message_does_not_finish_a_task():
     a = agent.Agent(Client(), types.SimpleNamespace(id=1), types.SimpleNamespace(id=2), dry_run=True)
     assert a.slug_of(task) == "test_agent"
     assert asyncio.run(a.state(2, task, "test_agent")) == (False, 0)
+
+
+# ---------- Agent Relay (made-up fragments) ----------
+ME, BOT, GROUP = 1, 2, -100
+SLUG = "relay-0a1b2c3d4e"
+F1, F2, F3, BAD = "AB12CD34EF56", "1122334455AA", "FFEEDDCCBBA9", "0F0F0F0F0F0F"
+GROUP_COPY = ("Agent Relay (1 mark)\n\nEach of the three members must open this question in a private chat with me, "
+              "share their own numbered fragment with their P2 group, then each submit all three fragments in numerical "
+              f"order here. Format: 1st-2nd-3rd.\n/open@tdsiitmbot {SLUG}")
+
+
+def relay_text(n=1, token=F1):
+    dl = (datetime.now(agent.IST) + timedelta(hours=2)).strftime("%d %b, %I:%M %p")
+    return (GROUP_COPY.split("\n/open")[0] + f"\n\nYour fragment {n}: {token}. Share it with your group, not your "
+            f"sign-in details.\nDeadline: {dl} IST\nIn your P2 group: /open@tdsiitmbot {SLUG}\n"
+            f"/answer@tdsiitmbot {SLUG} FRAGMENTS")
+
+
+class Msg(types.SimpleNamespace):
+    def __init__(self, id, text, sender, minutes_ago=0, reply_to=None):
+        super().__init__(id=id, raw_text=text, sender_id=sender, out=sender == ME, reply_to_msg_id=reply_to,
+                         date=datetime.now(timezone.utc) - timedelta(minutes=minutes_ago), entities=None, buttons=None, media=None)
+
+
+class RelayTG:
+    """A fake Telegram with the private chat with the bot (chat id = the bot's id) and my P2 group. `verdicts` are the
+    bot's answers to my submissions; `later` holds one group message (sender, text) or None per look at the group."""
+    def __init__(self, private, group, verdicts=(), later=(), on_open=None):
+        self.chats = {BOT: list(private), GROUP: list(group)}
+        self.verdicts, self.later, self.on_open, self.sent, self.next = list(verdicts), list(later), on_open, [], 1000
+
+    def add(self, chat, text, sender, reply_to=None):
+        self.next += 1
+        self.chats.setdefault(chat, []).append(m := Msg(self.next, text, sender, reply_to=reply_to))
+        return m
+
+    async def iter_messages(self, chat, limit=None, min_id=0, reverse=False, search=None, **kw):
+        chat = getattr(chat, "id", chat)
+        if chat == GROUP and not min_id and self.later and (new := self.later.pop(0)):
+            self.add(GROUP, new[1], new[0])
+        for m in sorted(self.chats.get(chat, []), key=lambda m: m.id, reverse=not reverse):
+            if m.id > min_id and (search is None or search in m.raw_text):
+                yield m
+
+    async def send_message(self, chat, text, reply_to=None, parse_mode=None):
+        chat = getattr(chat, "id", chat)
+        self.sent.append((chat, text, reply_to))
+        m = self.add(chat, text, ME, reply_to)
+        if chat == BOT and text.startswith("/open") and self.on_open:
+            self.add(BOT, self.on_open, BOT)
+        elif chat == BOT and (reply_to or text.startswith("/answer")) and self.verdicts:
+            self.add(BOT, self.verdicts.pop(0), BOT)
+        return m
+
+    async def iter_dialogs(self, limit=None):
+        for id, group, count in ((-200, True, 900), (-300, False, None), (-400, True, 3), (GROUP, True, None)):
+            yield types.SimpleNamespace(id=id, is_group=group, entity=types.SimpleNamespace(id=id, participants_count=count))
+
+    async def iter_participants(self, entity, limit=None):
+        for uid in {-400: (ME, 7, 8), GROUP: (ME, 5, 6, BOT)}[entity.id]:
+            yield types.SimpleNamespace(id=uid)
+
+
+def relay_agent(tg, dry_run=False):
+    return agent.Agent(tg, types.SimpleNamespace(id=ME, first_name="A"), types.SimpleNamespace(id=BOT), dry_run=dry_run)
+
+
+def posts(tg):
+    """What was sent to the group and the bot (not my Saved Messages)."""
+    return [s for s in tg.sent if s[0] != "me"]
+
+
+def test_relay_task_is_recognised():
+    a = relay_agent(None)
+    text = relay_text()
+    assert a.slug_of(Msg(10, text, BOT)) == SLUG and a.slug_of(Msg(10, GROUP_COPY, BOT)) == SLUG
+    assert a.slug_of(Msg(10, text + f"\n\nReply to this message to submit to {SLUG}. [x]", BOT)) == SLUG
+    assert a.slug_of(Msg(10, text, 5)) is None  # only the bot sets tasks
+    assert agent.is_relay(text, SLUG) and not agent.is_relay(TASK, "awake-995b75d7df")
+    assert agent.MY_FRAGMENT.search(text).groups() == ("1", F1) and agent.fragments_needed(text) == 3
+    for other in (f"Your fragment #2 is {F2}.", f"Your fragment 2 (of 3): {F2}", f"your fragment 2 - {F2}"):
+        assert agent.MY_FRAGMENT.search(other).groups() == ("2", F2)
+    assert not agent.MY_FRAGMENT.search("Your fragment 1: Share it")
+    assert not any(s in SLUG for s in agent.SKIP)
+    sent = datetime(2026, 12, 17, 3, 9, tzinfo=agent.IST)
+    assert agent.task_deadline("Deadline: 17 Dec, 06:00 IST", sent) == datetime(2026, 12, 17, 6, 0, tzinfo=agent.IST)
+    assert agent.deadline_of(Msg(10, text, BOT)) > datetime.now(agent.IST)
+
+
+def test_fragments_are_read_from_the_group_in_the_usual_forms():
+    def known(*texts):  # teammates 5 and 6 take turns
+        return agent.relay_fragments([(5 + i % 2, False, False, t) for i, t in enumerate(texts)], SLUG, 1, F1, 3)
+    everything = {1: F1, 2: F2, 3: F3}
+    assert known(f"{SLUG} fragment 2: {F2}", f"3rd: {F3.lower()}") == everything
+    assert known(f"Your fragment 2: {F2}. Share it with your group", f"{F3} (fragment 3)") == everything
+    assert known(f"Fragment 2 is {F2}", f"#3 - {F3}") == everything
+    assert known(f"{F1}-{F2}-{F3}") == everything                       # the whole answer
+    assert known(f"{F2}-{F1}-{F3}") == {1: F1}                          # mine in the wrong place: not trusted
+    assert known(f"relay-9999999999 fragment 2: {F2}") == {1: F1}       # another round
+    assert known(f"fragment 1: {F3}") == {1: F1}                        # my number: mine wins
+    assert known(f"fragment 2: {BAD}", f"no, fragment 2: {F2}") == {1: F1, 2: F2}  # a later message corrects
+    assert known(f"{F3}, fragment 2: {F2}") == {1: F1, 2: F2}          # not "F3 is fragment 2"
+    assert known(f"fragment 2: {F2}", F3) == everything                 # a lone fragment for the one number left
+    assert known(F2, F3) == {1: F1}                                     # two lone ones: which is which?
+    rows = [(5, False, False, f"fragment 2: {F2}"), (5, False, False, F3)]
+    assert agent.relay_fragments(rows, SLUG, 1, F1, 3) == {1: F1, 2: F2}  # the lone one is from the same teammate
+
+
+def test_relay_posts_mine_collects_theirs_and_submits(monkeypatch):
+    fast_sleep(monkeypatch)
+    task = Msg(10, relay_text(), BOT, minutes_ago=30)
+    group = [Msg(5, f"relay-0000000000 fragment 3: {BAD}", 6, minutes_ago=60 * 24),  # yesterday's round
+             Msg(11, f"{SLUG} fragment 2: {F2}", 5, minutes_ago=20), Msg(12, f"mine is 3: {F3}", 6, minutes_ago=10)]
+    tg = RelayTG([task], group, verdicts=["Correct. You finished Agent Relay."])
+    a = relay_agent(tg)
+    asyncio.run(a.handle(BOT, task, SLUG))
+    answer = f"{F1}-{F2}-{F3}"
+    assert a.group == GROUP  # the small group with the bot in it
+    assert posts(tg)[:2] == [(GROUP, f"{SLUG} fragment 1: {F1}", None), (BOT, answer, 10)]  # a reply to the task
+    assert posts(tg)[2][0] == GROUP and answer in posts(tg)[2][1] and len(posts(tg)) == 3
+    assert any(c == "me" and "CORRECT" in t for c, t, _ in tg.sent)
+    asyncio.run(a.handle(BOT, task, SLUG))  # done: nothing more is sent
+    assert len(posts(tg)) == 3
+
+
+def test_relay_waits_for_teammates_and_never_sends_the_same_answer_twice(monkeypatch):
+    fast_sleep(monkeypatch)
+    monkeypatch.setattr(agent, "RELAY_POLL", 0.01)
+    task = Msg(10, relay_text(), BOT, minutes_ago=30)
+    tg = RelayTG([task], [Msg(11, f"fragment 2: {F2}", 5, minutes_ago=20)],
+                 verdicts=["Incorrect. 1 try left today.", "Correct. You finished Agent Relay."],
+                 later=[None, (6, f"3: {BAD}"), None, None, (6, f"sorry, typo. fragment 3: {F3}")])
+    result = asyncio.run(relay_agent(tg).relay(BOT, task, SLUG))
+    assert [t for c, t, _ in tg.sent if c == BOT] == [f"{F1}-{F2}-{BAD}", f"{F1}-{F2}-{F3}"]
+    assert result.startswith("CORRECT")
+    assert sum(1 for c, t, _ in tg.sent if c == GROUP and "fragment 1" in t) == 1  # posted once
+
+
+def test_relay_stops_after_its_tries_and_leaves_one(monkeypatch):
+    fast_sleep(monkeypatch)
+    monkeypatch.setattr(agent, "RELAY_POLL", 0.01)
+    task = Msg(10, relay_text(), BOT, minutes_ago=30)
+    tg = RelayTG([task], [Msg(11, f"2: {F2}", 5), Msg(12, f"3: {BAD}", 6)], verdicts=["Incorrect."] * 3,
+                 later=[None, (6, f"3: {F3.replace('A', 'B')}")])
+    result = asyncio.run(relay_agent(tg).relay(BOT, task, SLUG))
+    assert len([1 for c, *_ in tg.sent if c == BOT]) == agent.RELAY_TRIES == 2 and result.startswith("wrong after 2")
+
+
+def test_relay_falls_back_to_answer_when_the_reply_is_not_taken(monkeypatch):
+    fast_sleep(monkeypatch)
+    task = Msg(10, relay_text(), BOT, minutes_ago=30)
+    tg = RelayTG([task], [Msg(11, f"2: {F2}", 5), Msg(12, f"3: {F3}", 6)],
+                 verdicts=["Use /answer <question> <answer> to answer.", "Correct."])
+    result = asyncio.run(relay_agent(tg).relay(BOT, task, SLUG))
+    answer = f"{F1}-{F2}-{F3}"
+    assert [(t, r) for c, t, r in tg.sent if c == BOT] == [(answer, 10), (f"/answer {SLUG} {answer}", None)]
+    assert result.startswith("CORRECT")
+
+
+def test_relay_opens_the_task_privately_when_only_the_group_copy_came(monkeypatch):
+    fast_sleep(monkeypatch)
+    in_group = Msg(20, GROUP_COPY, BOT, minutes_ago=5)
+    tg = RelayTG([], [in_group, Msg(21, f"2: {F2}", 5), Msg(22, f"3: {F3}", 6)], verdicts=["Correct."],
+                 on_open=relay_text())
+    result = asyncio.run(relay_agent(tg).relay(GROUP, in_group, SLUG))
+    assert posts(tg)[0] == (BOT, f"/open {SLUG}", None) and result.startswith("CORRECT")
+    assert (BOT, f"{F1}-{F2}-{F3}", tg.chats[BOT][1].id) in posts(tg)  # a reply to the private copy
+
+
+def test_relay_dry_run_sends_nothing_and_a_run_end_stops_the_watch(monkeypatch):
+    task = Msg(10, relay_text(), BOT, minutes_ago=30)
+    tg = RelayTG([task], [Msg(11, f"fragment 2: {F2}", 5, minutes_ago=20)])
+    dry = relay_agent(tg, dry_run=True)
+    dry.wait = False
+    result = asyncio.run(dry.relay(BOT, task, SLUG))
+    assert tg.sent == [] and result.startswith("waiting: fragment(s) 3 missing")
+    live = relay_agent(tg)
+    live.closing.set()
+    result = asyncio.run(live.relay(BOT, task, SLUG))
+    assert posts(tg) == [(GROUP, f"{SLUG} fragment 1: {F1}", None)] and result.startswith("waiting: the run is ending")
+
+
+def test_relay_tasks_skip_the_model_and_share_one_slot():
+    a = relay_agent(None)
+    calls = []
+
+    async def relay(chat, task, slug):
+        calls.append(chat)
+        await asyncio.sleep(0.05)
+        return "waiting: x"
+
+    async def solve(*args):
+        raise AssertionError("the model must not get relay tasks")
+    a.relay, a.solve = relay, solve
+
+    async def run():  # the private copy and the group copy arrive together
+        await asyncio.gather(a.handle(BOT, Msg(10, relay_text(), BOT), SLUG), a.handle(GROUP, Msg(20, GROUP_COPY, BOT), SLUG))
+    asyncio.run(run())
+    assert calls == [BOT]

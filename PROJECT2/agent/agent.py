@@ -7,14 +7,20 @@
     uv run agent.py --once        # handle every open task from the last --hours, then exit
     uv run agent.py --listen      # stay connected and handle tasks as they arrive (GitHub Actions)
     uv run agent.py --once --dry-run   # solve but don't send anything
+    uv run agent.py --replay relay --hours 24   # dry run of past relay tasks, even closed ones
 
 A task is a bot message that says "Reply to this message to submit to SLUG". For each open one, an LLM (AI Pipe)
 works in a fresh temp folder with a shell and the task's attached file, hidden links and buttons, submits (text or
 a file) by replying to the task, reads the bot's verdict and retries while tries are left. Human-decision games
 (guesses, splits, attendance) are never touched. A summary of every task goes to Saved Messages.
 
+Agent Relay tasks ("Your fragment 1: X ... /answer@tdsiitmbot relay-SLUG FRAGMENTS") are handled in plain code:
+post "relay-SLUG fragment 1: X" in my P2 group, watch the group for the teammates' fragments, then reply to the
+task in the private chat with "1st-2nd-3rd", and post the accepted answer in the group for the teammates.
+
 Env: TG_API_ID, TG_API_HASH, TG_SESSION (a Telethon StringSession), AIPIPE_TOKEN,
-     optional AGENT_MODEL (default gpt-4.1), AGENT_SKIP (extra slugs to leave alone, comma separated).
+     optional AGENT_MODEL (default gpt-4.1), AGENT_SKIP (extra slugs to leave alone, comma separated),
+     AGENT_GROUP (my P2 group's chat id, if finding it fails), AGENT_RELAY_TRIES (default 2 of the 3 a day).
 Never run two copies with the same TG_SESSION at once: Telegram revokes a session used from two places.
 """
 import argparse
@@ -41,7 +47,18 @@ IST = timezone(timedelta(hours=5, minutes=30))
 SUBMIT = re.compile(r"Reply to this message to submit to ([\w.-]+?)\.?\s*(?:\[|$)", re.M)
 COMMAND = re.compile(r"\bSend (/\w+)(?:@\w+)?\s+([A-Z][A-Z_]{2,})\b")  # "Send /test_agent HASH within 10 minutes"
 WITHIN = re.compile(r"within (\d+) minutes?", re.I)
-DEADLINE = re.compile(r"Deadline:\s*(\d{1,2}\s+\w{3})\w*,?\s+(\d{1,2}:\d{2}\s*[ap]m)\s*IST", re.I)
+DEADLINE = re.compile(r"Deadline:\s*(\d{1,2}\s+\w{3})\w*,?\s+(\d{1,2}:\d{2}(?:\s*[ap]m)?)\s*IST", re.I)
+# Agent Relay: the bot gives each group member one numbered fragment in the private chat. The members swap them in
+# the P2 group, then each one submits all of them in order ("1st-2nd-3rd"). Handled in code, without the model.
+RELAY = re.compile(r"Your fragment\s*(?:#|no\.?|number)?\s*\(?\d|numbered fragment|fragments? in numerical order", re.I)
+MY_FRAGMENT = re.compile(r"Your fragment\s*(?:#|no\.?|number)?\s*(\d+)\s*(?:\(?\s*(?:of|/)\s*\d+\s*\)?)?\s*(?:is\b|[:=\-–—])?\s*"
+                         r"(?=[A-Za-z]*\d)([0-9A-Za-z]{4,64})\b", re.I)  # "Your fragment 1: X", "#1 (of 3) is X"
+SLUG_CMD = re.compile(r"/(?:answer|open)(?:@\w+)?\s+([A-Za-z][\w.]*-[\w.-]*\w)")
+MEMBERS = re.compile(r"\beach of the (\w+) members\b", re.I)
+VERDICT = re.compile(r"correct|wrong|right|accept|record|receiv|submi|tries|attempt|closed|deadline|mark|score|saved", re.I)
+TASKLIKE = re.compile(r"\bDeadline:\s*\d", re.I)  # a new bot message with this but no known answer format is reported
+RELAY_POLL = 45  # seconds between looks at the group
+RELAY_TRIES = int(os.environ.get("AGENT_RELAY_TRIES") or 2)  # leave a try for me: a bad fragment from a teammate costs one
 SKIP = ("attendance", "participation", "split", "guess")
 CORRECT = re.compile(r"^\s*(correct\b|you finished|you.ve already completed)", re.I | re.M)
 STATUS = re.compile(r"Total marks earned", re.I)
@@ -212,15 +229,88 @@ def task_deadline(text, sent):
     m = DEADLINE.search(text)
     if not m:
         return None
+    hm = m[2].replace(" ", "").upper()
     for year in (sent.year, sent.year + 1):
         try:
-            d = datetime.strptime(f"{m[1]} {year} {m[2].replace(' ', '').upper()}", "%d %b %Y %I:%M%p")
+            d = datetime.strptime(f"{m[1]} {year} {hm}", "%d %b %Y " + ("%I:%M%p" if hm.endswith("M") else "%H:%M"))
             d = d.replace(tzinfo=IST)
             if d > sent - timedelta(days=1):
                 return d
         except ValueError:
             return None
     return None
+
+
+def deadline_of(task):
+    """The task's deadline: "Deadline: 13 Dec, 05:56 am IST", or sent time + "within N minutes"; else None."""
+    text, sent = task.raw_text or "", task.date.astimezone(IST)
+    if not (dl := task_deadline(text, sent)) and (w := WITHIN.search(text)):
+        dl = sent + timedelta(minutes=int(w[1]))
+    return dl
+
+
+def is_relay(text, slug):
+    return bool(RELAY.search(text or "")) or slug.lower().startswith("relay")
+
+
+def fragments_needed(text):
+    """How many fragments make the answer: "Each of the three members", else "Format: 1st-2nd-3rd", else 3."""
+    words = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+    if (m := MEMBERS.search(text)) and (m[1].isdigit() or m[1].lower() in words):
+        return int(m[1]) if m[1].isdigit() else words[m[1].lower()]
+    if (m := re.search(r"Format:\s*((?:\d+(?:st|nd|rd|th)\s*-?\s*)+)", text, re.I)):
+        return len(re.findall(r"\d+(?:st|nd|rd|th)", m[1]))
+    return 3
+
+
+def relay_fragments(rows, slug, my_n, mine, n):
+    """The fragments posted in the group, from rows of (sender id, from me, from the bot, text), oldest first.
+
+    A fragment looks like mine (same length and alphabet) and is matched as "fragment 2: X", "Your fragment 2: X",
+    "2: X", "2nd X", "X (fragment 2)" or the whole answer "X-Y-Z". A teammate's lone X (no number) counts only if
+    it's the one number still missing and that teammate posted no numbered fragment. Messages that name another
+    round are ignored, a later message overrides an earlier one, and my own fragment always wins."""
+    alpha = "[0-9A-Fa-f]" if re.fullmatch(r"[0-9A-Fa-f]+", mine) else "[0-9A-Za-z]"
+    norm = (lambda s: s.upper()) if mine == mine.upper() else (lambda s: s.lower()) if mine == mine.lower() else (lambda s: s)
+    tok = rf"(?<![0-9A-Za-z])({alpha}{{{len(mine)}}})(?![0-9A-Za-z])"
+    num, word = r"([1-9])(?:st|nd|rd|th)?", r"(?:fragment|frag|part|piece)"
+    whole = re.compile(r"\s*[-–—]\s*".join([tok] * n))
+    numbered = [re.compile(rf"(?:{word}|number|no\.?|#)\s*(?:is\s+|no\.?\s*|#\s*|\(\s*)?{num}\b[\s:=\-–—).,]*(?:is\s+)?{tok}", re.I),
+                re.compile(rf"(?<![\w-]){num}\s*(?:{word}\s*[:=)\-–—.]?|[:=)\-–—.])\s*{tok}", re.I)]
+    after = re.compile(rf"{tok}\s*[(\[,:\-–—]?\s*(?:is\s+)?(?:my\s+)?(?:{word}|no\.?|#)\s*#?\s*{num}\b", re.I)
+    prefix = slug.rsplit("-", 1)[0] if "-" in slug else slug
+    known, by, lone = {}, {}, {}  # number -> fragment, number -> who posted it, teammate -> unnumbered fragment
+    for sender, from_me, from_bot, text in rows:
+        text = text or ""
+        if any(s != slug for s in re.findall(rf"\b{re.escape(prefix)}-[\w.-]*\w", text)):
+            continue  # another round's fragments
+        text = text.replace(slug, " ")
+        found, used = {}, set()
+        for m in whole.finditer(text):
+            parts = [norm(m[i]) for i in range(1, n + 1)]
+            if len(set(parts)) == n and parts[my_n - 1] == norm(mine):  # without mine in my place it's wrong
+                found.update(enumerate(parts, 1))
+                used.update(parts)
+        for pattern in numbered:
+            for m in pattern.finditer(text):
+                if 1 <= int(m[1]) <= n and norm(m[2]) not in used:
+                    found[int(m[1])] = norm(m[2])
+                    used.add(norm(m[2]))
+        for m in after.finditer(text):  # "X (fragment 2)", only for numbers not already given the usual way
+            if 1 <= int(m[2]) <= n and int(m[2]) not in found and norm(m[1]) not in used:
+                found[int(m[2])] = norm(m[1])
+                used.add(norm(m[1]))
+        for k, v in found.items():
+            known[k], by[k] = v, sender
+        loose = {norm(t) for t in re.findall(tok, text) if alpha != "[0-9A-Za-z]" or re.search(r"\d", t)} - used
+        if not (from_me or from_bot) and len(loose) == 1:
+            lone[sender] = loose.pop()
+    known[my_n] = norm(mine)
+    missing = [k for k in range(1, n + 1) if k not in known]
+    guesses = {v for s, v in lone.items() if s not in by.values() and v not in known.values()}
+    if len(missing) == 1 and len(guesses) == 1:
+        known[missing[0]] = guesses.pop()
+    return known
 
 
 def inside(work, rel):
@@ -299,6 +389,10 @@ class Agent:
         self.fails = {}     # (chat, message id) -> errors so far, for the retry backoff
         self.jobs = set()   # background handle() calls in listen mode
         self.http = httpx.AsyncClient(timeout=180)
+        self.group = None   # my P2 group's chat id, once found
+        self.wait = True    # relay: keep watching the group (listen mode); False = one look, then return
+        self.replay = None  # --replay: slug prefix of past tasks to go through again, sending nothing
+        self.closing = asyncio.Event()  # set when the run is ending: relay watchers stop, the next run carries on
 
     def start(self, chat, task, slug):
         """Handle a task in the background, keeping a reference so the job isn't garbage collected."""
@@ -313,7 +407,11 @@ class Agent:
         text = msg.raw_text or ""
         if (m := SUBMIT.search(text)):
             return m[1]
-        return (m := COMMAND.search(text)) and m[1].lstrip("/")
+        if (m := COMMAND.search(text)):
+            return m[1].lstrip("/")
+        if RELAY.search(text) and (m := SLUG_CMD.search(text)):  # relay tasks only name the slug in /open, /answer
+            return m[1]
+        return None
 
     @staticmethod
     def command_of(task):
@@ -321,13 +419,14 @@ class Agent:
         text = task.raw_text or ""
         return None if SUBMIT.search(text) else (m := COMMAND.search(text)) and m[1]
 
-    async def state(self, chat, task, slug):
-        """(done, tries used today) for this task, from the chat history after it."""
+    async def state(self, chat, task, slug, copies=(), answers=None):
+        """(done, tries used today) for this task, from the chat history after it. copies: ids of other copies of
+        the task; answers: a list to fill with the answers I sent."""
         tries, done = 0, False
         today = datetime.now(IST).replace(hour=0, minute=0, second=0, microsecond=0)
         mine = []
         # /games and /open re-post a task, so count replies to every copy of it
-        copies = {task.id}
+        copies = {task.id, *copies}
         async for m in self.client.iter_messages(chat, search=f"submit to {slug}", limit=50):
             if m.sender_id == self.bot.id and self.slug_of(m) == slug:  # search is loose: the status message matches too
                 copies.add(m.id)
@@ -338,6 +437,8 @@ class Agent:
                 if (m.reply_to_msg_id in copies or re.match(rf"/answer(@\w+)?\s+{re.escape(slug)}\b", text, re.I)
                         or (cmd and re.match(rf"{re.escape(cmd)}(@\w+)?\s+\S", text))):
                     mine.append(m.id)
+                    if answers is not None:
+                        answers.append(re.sub(rf"^/answer(@\w+)?\s+{re.escape(slug)}\s+", "", text, flags=re.I).strip())
                     if m.date.astimezone(IST) >= today:
                         tries += 1
             elif m.sender_id == self.bot.id and not STATUS.search(text):  # the status lists every game, closed ones too
@@ -363,33 +464,40 @@ class Agent:
             async for m in self.client.iter_messages(chat, limit=200, from_user=self.bot if chat != self.bot.id else None):
                 if m.date < since:
                     break
-                if (slug := self.slug_of(m)):
-                    found.setdefault((chat, slug), m)  # newest copy first
-        return [(chat, m, slug) for (chat, slug), m in found.items()]
+                if (slug := self.slug_of(m)):  # newest copy first; a relay's group and private copies are one task
+                    found.setdefault((self.bot.id if is_relay(m.raw_text, slug) else chat, slug), (chat, m))
+        return [(chat, m, slug) for (_, slug), (chat, m) in found.items()]
 
     # ---------- solving ----------
     async def handle(self, chat, task, slug):
-        key, msg = (chat, slug), (chat, task.id)
+        relay = is_relay(task.raw_text, slug)
+        key, msg = (self.bot.id if relay else chat, slug), (chat, task.id)  # a relay's group and private copies are one task
         if key in self.busy or time.time() < self.pause.get(msg, 0):
             return
         if any(s in slug.lower() for s in self.skip):
             return
-        dl = task_deadline(task.raw_text or "", task.date.astimezone(IST))
-        if not dl and (w := WITHIN.search(task.raw_text or "")):
-            dl = task.date.astimezone(IST) + timedelta(minutes=int(w[1]))
-        if dl and datetime.now(IST) > dl:
+        if self.replay is not None and not slug.lower().startswith(self.replay.lower()):
+            return
+        dl = deadline_of(task)
+        if dl and datetime.now(IST) > dl and self.replay is None:
             return
         self.busy.add(key)  # before the first await
         try:
-            done, tries = await self.state(chat, task, slug)
-            if done or tries >= MAX_TRIES:
-                return
-            log(f"task {slug} in chat {chat}: solving ({tries} tries used today)")
-            result = await self.solve(chat, task, slug, tries)
+            if relay:
+                if (result := await self.relay(chat, task, slug)) is None:
+                    return
+            else:
+                done, tries = await self.state(chat, task, slug)
+                if (done or tries >= MAX_TRIES) and self.replay is None:
+                    return
+                log(f"task {slug} in chat {chat}: solving ({tries} tries used today)")
+                result = await self.solve(chat, task, slug, 0 if self.replay is not None else tries)
             log(f"task {slug}: {result.split(' ')[0] if QUIET else result}")
+            if result.startswith("waiting"):  # a relay still collecting fragments: this or the next run carries on
+                return
             await self.notify(f"P2 agent · {slug}\n{result}")
             if result.startswith(("skipped", "gave up")):  # not again at every rescan
-                self.pause[msg] = time.time() + (6 if result.startswith("skipped") else 1) * 3600
+                self.pause[msg] = time.time() + (6 if result.startswith("skipped") and not relay else 1) * 3600
         except Exception as e:  # keep going with other tasks; retry after 2, 4, 8 ... minutes, at most 2 hours
             n = self.fails[msg] = self.fails.get(msg, 0) + 1
             self.pause[msg] = time.time() + min(120 * 2 ** (n - 1), 7200)
@@ -397,6 +505,124 @@ class Agent:
             await self.notify(f"P2 agent · {slug}\nerror: {type(e).__name__}: {str(e)[:300]}")
         finally:
             self.busy.discard(key)
+
+    # ---------- Agent Relay ----------
+    async def relay(self, chat, task, slug):
+        """Post my fragment in the P2 group, collect my teammates' fragments there, then submit all of them in order
+        as a reply to the task in the private chat. No model: every step is plain code. None = nothing to do."""
+        copies = await self.relay_copies(slug)
+        if not copies and not self.dry:  # e.g. only the group copy reached me: /open sends mine to the private chat
+            await self.ask_bot(f"/open {slug}")
+            copies = await self.relay_copies(slug)
+        if not copies:
+            log(f"relay {slug}: no private message with my fragment")
+            return f"skipped: no private message with my fragment (send /open {slug} to the bot)"
+        mine = copies[0]
+        f = MY_FRAGMENT.search(mine.raw_text)
+        my_n, token, n = int(f[1]), f[2], fragments_needed(mine.raw_text)
+        if not 1 <= my_n <= n:
+            return f"skipped: fragment number {my_n} doesn't fit {n} fragments"
+        group = chat if chat != self.bot.id else await self.p2_group()
+        if group is None:
+            log(f"relay {slug}: P2 group not found")
+            return "skipped: couldn't find my P2 group (at most 8 members, the bot among them); set AGENT_GROUP"
+        dl = deadline_of(mine) or mine.date.astimezone(IST) + timedelta(hours=6)
+        since = min(m.date for m in copies) - timedelta(minutes=10)  # older messages belong to earlier rounds
+        ids, line, seen = {m.id for m in copies}, f"{slug} fragment {my_n}: {token}", None
+        sent, tried = False, []  # also kept here, in case the chat history lags behind what was just sent
+        while True:
+            answers = []
+            done, tries = await self.state(self.bot.id, mine, slug, ids, answers)
+            answers += tried
+            tries = max(tries, len(tried))
+            if (done or tries >= RELAY_TRIES) and self.replay is None:
+                return None
+            rows = await self.group_rows(group, since)
+            known = relay_fragments(rows, slug, my_n, token, n)
+            missing = [k for k in range(1, n + 1) if k not in known]
+            posted = sent or any(me and token.upper() in text.upper() for _, me, _, text in rows)
+            if seen != sorted(known):  # no fragments in the log: the repo is public
+                seen = sorted(known)
+                log(f"relay {slug}: my fragment is {my_n} of {n}; have {seen}; {'posted' if posted else 'not posted'}; "
+                    f"{tries} tries used today{'; done' if done else ''}")
+            if not posted and not leaks(line):
+                if self.dry:
+                    log(f"relay {slug}: dry run, would post my fragment in the group")
+                else:
+                    await self.client.send_message(group, line, parse_mode=None)
+                    sent = True
+                    await self.notify(f"P2 agent · {slug}\nposted my fragment {my_n} in the P2 group; waiting for "
+                                      f"{', '.join(map(str, missing)) or 'nothing'} until {dl:%d %b %H:%M} IST")
+            if not missing and (answer := "-".join(known[k] for k in range(1, n + 1))) not in answers:
+                if self.dry:
+                    return f"dry run, would submit: {answer}"
+                tried.append(answer)
+                verdict = await self.relay_submit(mine, slug, answer)
+                if CORRECT.search(verdict):
+                    if not any(me and answer in text for _, me, _, text in rows):  # so teammates can copy it
+                        await self.client.send_message(group, f"{slug} all fragments: {answer} (the bot said correct)",
+                                                       parse_mode=None)
+                    return f"CORRECT with: {answer}\nbot: {verdict[:300]}"
+                if tries + 1 >= RELAY_TRIES:
+                    return (f"wrong after {tries + 1} tries; the rest are yours. Last answer: {answer}\n"
+                            f"bot: {verdict[:300]}")
+                await self.notify(f"P2 agent · {slug}\nsubmitted {answer}; the bot said: {verdict[:300]}\n"
+                                  "waiting for corrected fragments in the group")
+                continue  # this answer is now in `answers`: wait for a different one
+            if self.dry or not self.wait:
+                return f"waiting: fragment(s) {', '.join(map(str, missing)) or 'none'} missing" + (
+                    f"; would submit {'-'.join(known.get(k, '?') for k in range(1, n + 1))}" if self.dry else "")
+            if datetime.now(IST) > dl:
+                return (f"timed out: fragment(s) {', '.join(map(str, missing))} never reached the group" if missing
+                        else "timed out: the bot didn't accept the fragments in the group")
+            try:
+                await asyncio.wait_for(self.closing.wait(), RELAY_POLL)
+                return "waiting: the run is ending; the next run carries on"
+            except asyncio.TimeoutError:
+                pass
+
+    async def relay_copies(self, slug):
+        """The bot's private messages that give me my fragment for this round, newest first."""
+        return [m async for m in self.client.iter_messages(self.bot.id, limit=300)
+                if m.sender_id == self.bot.id and slug in (m.raw_text or "") and MY_FRAGMENT.search(m.raw_text or "")]
+
+    async def relay_submit(self, task, slug, answer):
+        """Reply to the task in the private chat. If the bot doesn't take the reply as an answer, send /answer."""
+        verdict = await self.submit(self.bot.id, task, answer)
+        if not VERDICT.search(verdict) and not verdict.startswith("(no reply"):
+            sent = await self.client.send_message(self.bot.id, f"/answer {slug} {answer}", parse_mode=None)
+            verdict = await self.reply_after(self.bot.id, sent)
+        return verdict
+
+    async def p2_group(self):
+        """My P2 group: AGENT_GROUP if set, else the most recently active group of at most 8 with the bot in it."""
+        want = os.environ.get("AGENT_GROUP", "").strip()
+        if self.group is None:
+            async for d in self.client.iter_dialogs(limit=100):
+                if not d.is_group or (want and str(d.id) != want):
+                    continue
+                if not want:
+                    if (getattr(d.entity, "participants_count", None) or 0) > 8:
+                        continue
+                    try:
+                        ids = [u.id async for u in self.client.iter_participants(d.entity, limit=9)]
+                    except Exception:
+                        continue
+                    if self.bot.id not in ids or len(ids) > 8:
+                        continue
+                self.group = d.id
+                log(f"P2 group: chat {d.id}")
+                break
+        return self.group
+
+    async def group_rows(self, group, since):
+        """(sender id, from me, from the bot, text) for the group's messages since `since`, oldest first."""
+        rows = []
+        async for m in self.client.iter_messages(group, limit=300):
+            if m.date < since:
+                break
+            rows.append((m.sender_id, bool(m.out or m.sender_id == self.me.id), m.sender_id == self.bot.id, m.raw_text or ""))
+        return rows[::-1]
 
     async def solve(self, chat, task, slug, tries):
         work = new_workdir(slug)
@@ -606,6 +832,10 @@ class Agent:
             sent = await self.client.send_message(chat, f"{cmd} {answer}", parse_mode=None)
         else:
             sent = await self.client.send_message(chat, answer, reply_to=task.id, parse_mode=None)
+        return await self.reply_after(chat, sent)
+
+    async def reply_after(self, chat, sent):
+        """The bot's answer to my message `sent`: its next message in the private chat, its reply in a group."""
         for _ in range(40):
             await asyncio.sleep(3)
             async for m in self.client.iter_messages(chat, min_id=sent.id, reverse=True, limit=20):
@@ -635,7 +865,9 @@ async def main():
     mode.add_argument("--once", action="store_true", help="handle open tasks, then exit")
     mode.add_argument("--listen", action="store_true", help="stay connected and handle tasks as they arrive")
     mode.add_argument("--check-sandbox", action="store_true", help="check the AGENT_SHELL_USER sandbox, then exit")
-    ap.add_argument("--hours", type=float, default=12, help="how far back --once looks for tasks (default 12)")
+    mode.add_argument("--replay", metavar="SLUG_PREFIX", help="dry run of tasks from the last --hours whose slug starts "
+                      "with this, even closed or finished ones; sends nothing")
+    ap.add_argument("--hours", type=float, default=12, help="how far back --once and --replay look (default 12)")
     ap.add_argument("--minutes", type=float, default=0, help="--listen: stop after this many minutes (0 = never)")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
@@ -655,14 +887,19 @@ async def main():
     if not await client.is_user_authorized():
         fatal("TG_SESSION is not signed in: run setup.py again")
     me, bot = await client.get_me(), await client.get_entity(BOT)
-    agent = Agent(client, me, bot, a.dry_run)
-    log(f"signed in; model {MODEL}; {'dry run' if a.dry_run else 'live'}")
+    agent = Agent(client, me, bot, a.dry_run or a.replay is not None)
+    agent.wait, agent.replay = a.listen, a.replay
+    log(f"signed in; model {MODEL}; {'dry run' if agent.dry else 'live'}")
     if a.listen:  # from now on, so nothing posted while the backlog below is handled is missed
         @client.on(events.NewMessage(from_users=bot))
         async def on_new(ev):
             if (slug := agent.slug_of(ev.message)):
                 agent.start(ev.chat_id, ev.message, slug)
-    tasks = await agent.open_tasks(a.hours if a.once else 6)
+            elif ev.is_private and TASKLIKE.search(ev.raw_text or ""):  # a task in a format I can't answer yet
+                log("a new bot message looks like a task the agent can't read")
+                await agent.notify("P2 agent: this new bot message looks like a task, but I can't tell how to answer "
+                                   f"it. Please check.\n\n{(ev.raw_text or '')[:500]}")
+    tasks = await agent.open_tasks(6 if a.listen else a.hours)
     log(f"{len(tasks)} task message(s) in the window")
     for chat, m, slug in tasks:
         if a.listen:
@@ -689,6 +926,7 @@ async def main():
             log("disconnected")
         else:
             log("listen time is up")
+            agent.closing.set()  # relay watchers stop; the next run picks them up from the chat history
             while agent.jobs:  # let a task that is being solved finish
                 await asyncio.sleep(5)
     await agent.http.aclose()

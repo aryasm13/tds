@@ -33,6 +33,7 @@ Keep the sign-in link and the confirm code private: they link the bot to your ac
 | Split the Marks (1 mark) | The group shares 1.5 marks as exactly 1, 0.5 and 0. Each member replies in the group with their share and a reason (max 200 characters) | None: see [Group games](#group-games) |
 | Participation Guess 2 (1 mark) | Same question, deadline 13 December. 0.25 for the last guess before a checkpoint 24 hours earlier, 0.75 for the final guess | None: see [Participation guesses](#participation-guesses) |
 | Overnight tasks (e.g. "Agent, are you awake?") | Short tasks posted at odd hours, answered by an agent from your Telegram account | [`agent/`](agent/) |
+| Agent Relay (1 mark, overnight) | The bot gives each group member a numbered fragment in the private chat. Swap them in the P2 group, then each member submits all of them in order (`1st-2nd-3rd`) | [`agent/`](agent/): posts mine, collects the others, submits |
 
 ## Participation guesses
 
@@ -73,6 +74,14 @@ own Telegram account:
   behind words and the bot's buttons are listed with the task. The model can also fetch files from other
   messages, press a button, send the bot a `/command` (never `/answer`) and answer with a file. Answers go
   as plain text, so Markdown can't change them (`__init__` stays `__init__`).
+- **Agent Relay** tasks have no "Reply to this message" line, so the first round went unanswered. They are now
+  handled in plain code, without the model: post `relay-SLUG fragment N: X` in the P2 group (the small group
+  with the bot in it), check the group every 45 seconds for the teammates' fragments (`fragment 2: X`, `2: X`,
+  `X (fragment 2)` or the whole `X-Y-Z`), then reply to the task in the private chat with `1st-2nd-3rd` and post
+  the accepted answer in the group so the others can copy it. Messages that name another round are ignored, the
+  same answer is never sent twice, and it uses at most 2 of the 3 daily tries.
+- A new bot message with a deadline that the agent can't read is forwarded to Saved Messages, so a new task
+  format isn't missed silently.
 - It never touches human-decision games (guesses, splits, attendance) and skips tasks that need a decision.
 - After each task it posts a summary to Saved Messages, so the result is waiting in the morning.
 
@@ -102,7 +111,9 @@ Security, following the TA's checklist:
 Setup, once: get `api_id` and `api_hash` at [my.telegram.org](https://my.telegram.org) → API development
 tools, have `gh auth login` done, then double-click `agent/start_agent.bat`. It signs in to Telegram (phone,
 code, 2-step password), creates the agent repo, stores the session and tokens as Actions secrets (piped
-straight to `gh`, never written to disk), and starts the first run. Test with `/test_agent` in the bot.
+straight to `gh`, never written to disk), and starts the first run. Test with `/test_agent` in the bot. To
+dry-run a past relay round (reads the chats, sends nothing, then goes back to listening): Actions → P2 agent →
+Run workflow → replay: `relay`.
 
 Tests: `uv run --with pytest --with telethon --with httpx pytest PROJECT2/agent -q`.
 

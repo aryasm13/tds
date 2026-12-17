@@ -8,6 +8,10 @@ on:
   schedule:
     - cron: "7,37 * * * *"
   workflow_dispatch:
+    inputs:
+      replay:
+        description: "First a dry run of past tasks (last 24 h) whose slug starts with this, e.g. relay. Sends nothing."
+        default: ""
 concurrency:
   group: p2-agent
   cancel-in-progress: false
@@ -41,8 +45,11 @@ jobs:
         if: steps.open.outputs.go
         timeout-minutes: 350
         # exit code 2 = a setup problem a new run won't fix, e.g. a revoked Telegram session
-        run: uv run agent.py --listen --minutes 335 || { echo "code=$?" >> "$GITHUB_OUTPUT"; exit 1; }
+        run: |
+          if [ -n "$REPLAY" ]; then uv run agent.py --replay "$REPLAY" --hours 24 || true; fi
+          uv run agent.py --listen --minutes 335 || { echo "code=$?" >> "$GITHUB_OUTPUT"; exit 1; }
         env:
+          REPLAY: ${{ inputs.replay }}
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
           TG_SESSION: ${{ secrets.TG_SESSION }}
