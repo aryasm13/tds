@@ -20,15 +20,20 @@ import collections
 import ctypes
 import json
 import os
+import pathlib
+import re
 import subprocess
 import sys
 import time
 
-from common import GA6_END, HERE, PRIVATE, AuthError, get_status, load_config, log, now_ist, parse_deadline, redact, seconds_left, set_log_config, stamp, write_json
+from common import GA6_END, HERE, PRIVATE, RUNS, AuthError, get_status, submit, load_config, log, now_ist, parse_deadline, redact, seconds_left, set_log_config, stamp, write_json
 
 ES_CONTINUOUS = 0x80000000
 ES_SYSTEM_REQUIRED = 0x00000001
 MAX_RUNS_PER_WINDOW = 3
+RESUBMIT_EVERY = 120  # seconds between re-sending a report the grader couldn't grade
+# Errors that mean the grader (not the report) failed. Anything else, e.g. a wrong assignment ID, needs a new solve.
+GRADER_BROKEN_RE = re.compile(r"redirect|compatibility flag|internal|worker|exception|HTTP 5\d\d|timed? ?out|connection", re.I)
 
 
 def keep_awake() -> None:
@@ -52,6 +57,49 @@ def why_offline(exc: Exception) -> str:
     if "10054" in text or "reset" in text.lower():
         return "connection reset"
     return type(exc).__name__
+
+
+def ungraded_report(since: str) -> tuple[str, pathlib.Path] | None:
+    """The report to re-send when the grader failed (17 Dec: every submission got a server error).
+
+    Looks at runs started in this window (run folders are named YYYYmmdd-HHMMSS IST). Skips reports that were
+    graded (a wrong one won't improve). Prefers the agent's reports over the automatic ones, then the newest.
+    """
+    graded, found = set(), []
+    for run in sorted(RUNS.glob("*")):
+        f = run / "submissions.json"
+        if run.name < since or not f.exists():
+            continue
+        try:
+            entries = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for e in entries:
+            if e.get("permalink") and (e.get("result") or not GRADER_BROKEN_RE.search(str(e.get("error", "")))):
+                graded.add(e["permalink"])
+            elif e.get("permalink"):
+                found.append((not str(e.get("note", "")).startswith("automatic"), e.get("time", ""), e["permalink"], run))
+    found = [x for x in found if x[2] not in graded]
+    if not found:
+        return None
+    _, _, link, run = max(found)
+    return link, run
+
+
+def resubmit(cfg: dict, link: str, run: pathlib.Path) -> float:
+    """Send an already-published permalink to the grader again. Returns the score, or 0 on any error."""
+    from submit_report import record  # local import keeps --needed light
+    entry = {"time": stamp(), "permalink": link, "note": "resubmit after a grader error"}
+    try:
+        entry["result"] = submit(cfg, link)
+        log(f"resubmitted {link.rsplit('/blob/', 1)[-1][:12]}: {entry['result']}")
+    except AuthError:
+        raise
+    except Exception as exc:
+        entry["error"] = str(exc)
+        log(f"resubmit failed again: {redact(str(exc), cfg)[:160]}")
+    record(run, entry)
+    return float((entry.get("result") or {}).get("score") or 0)
 
 
 def history_lines(st: dict) -> list[str]:
@@ -102,6 +150,8 @@ def main() -> None:
     log(f"watcher started (every {args.interval:.0f}s). Keep this window open and the laptop awake and online.")
     runs = collections.Counter()
     first_seen: dict[str, float] = {}
+    opened_at: dict[str, str] = {}  # window -> run-folder name at the time it was first seen
+    last_resubmit = 0.0
     last = None
     auth_failures = 0
     offline_since: str | None = None
@@ -154,9 +204,16 @@ def main() -> None:
             window = str(st.get("deadline"))
             left = seconds_left(deadline)
             first_seen.setdefault(window, time.monotonic())
+            opened_at.setdefault(window, now_ist().strftime("%Y%m%d-%H%M%S"))
             waited = time.monotonic() - first_seen[window]
             if waited < args.head_start:
                 log(f"chart open; waiting {args.head_start - waited:.0f}s more before solving (head start for the other watcher)")
+            elif runs[window] and (found := ungraded_report(opened_at[window])):
+                # The grader failed on a published report: re-send it rather than solving again.
+                if left > 20 and time.monotonic() - last_resubmit > RESUBMIT_EVERY:
+                    last_resubmit = time.monotonic()
+                    resubmit(cfg, *found)
+                    continue
             elif runs[window] < MAX_RUNS_PER_WINDOW and left > 60:
                 runs[window] += 1
                 log(f"chart open: solving (attempt {runs[window]} for this window, {left:.0f}s left)")

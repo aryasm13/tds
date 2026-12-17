@@ -45,9 +45,7 @@ def natural_key(code: str):
 
 def ensure_repo(slug: str) -> None:
     if (REPO_DIR / ".git").exists():
-        if git("rev-parse", "--verify", "HEAD", check=False):
-            git("pull", "--rebase", "--quiet", check=False)
-        return
+        return  # publish() syncs with origin itself; a pull --rebase here once left the clone stuck mid-rebase
     if _run(["gh", "repo", "view", slug, "--json", "name"], check=False).returncode != 0:
         log(f"creating public repo {slug}")
         _run(["gh", "repo", "create", slug, "--public", "--description", "TDS GA6: exact revenue extracted from an interactive chart (report.json)"])
@@ -135,6 +133,16 @@ def wait_until_served(slug: str, sha: str, timeout: float = 90) -> None:
     log(f"warning: {url} not served after {timeout}s; submitting anyway")
 
 
+def sync_to_remote(branch: str) -> None:
+    """Drop any half-finished rebase or merge and point the local branch at origin's latest commit."""
+    for cmd in (("rebase", "--abort"), ("merge", "--abort"), ("cherry-pick", "--abort")):
+        git(*cmd, check=False)
+    git("fetch", "--quiet", "origin", check=False)
+    if git("rev-parse", "--verify", "--quiet", f"origin/{branch}", check=False):
+        git("checkout", "--quiet", "-B", branch, f"origin/{branch}", check=False)
+        git("reset", "--quiet", "--hard", f"origin/{branch}", check=False)
+
+
 def publish(cfg: dict, assignment: str, values: dict, note: str) -> str:
     slug = cfg["report_repo"]
     ensure_repo(slug)
@@ -145,21 +153,24 @@ def publish(cfg: dict, assignment: str, values: dict, note: str) -> str:
         "extract.txt": extract_txt(note),
     }
     check_no_secrets(cfg, list(files.values()))
-    for name, text in files.items():
-        (REPO_DIR / name).write_text(text, encoding="utf-8", newline="\n")
-    git("add", *files)
-    if git("status", "--porcelain"):
-        git("commit", "--quiet", "-m", f"Report {report['assignment']}: {len(report['values'])} values ({note[:60]})")
     branch = git("symbolic-ref", "--short", "HEAD", check=False) or "main"
-    for attempt in range(4):
+    message = f"Report {report['assignment']}: {len(report['values'])} values ({note[:60]})"
+    # The laptop and the GitHub Actions backup both publish here, so never merge: start each attempt from
+    # the latest remote commit, rewrite the three files and push. Our files replace theirs wholesale.
+    for attempt in range(5):
+        sync_to_remote(branch)
+        for name, text in files.items():
+            (REPO_DIR / name).write_text(text, encoding="utf-8", newline="\n")
+        git("add", *files)
+        if git("status", "--porcelain"):
+            git("commit", "--quiet", "-m", message)
         res = _run(["git", "push", "--quiet", "-u", "origin", branch], cwd=REPO_DIR, check=False)
         if res.returncode == 0:
             break
-        log(f"push failed ({res.stderr.strip()[:200]}); rebasing and retrying")
-        git("pull", "--rebase", "--quiet", "origin", branch, check=False)
-        time.sleep(2 + attempt * 3)
+        log(f"push rejected (attempt {attempt + 1}); syncing with GitHub and retrying")
+        time.sleep(1 + attempt * 2)
     else:
-        raise RuntimeError("git push failed four times")
+        raise RuntimeError("git push failed five times")
     sha = git("rev-parse", "HEAD")
     wait_until_served(slug, sha)
     return f"https://github.com/{slug}/blob/{sha}/report.json"
@@ -171,6 +182,7 @@ def init_repo(cfg: dict) -> str:
     ensure_repo(slug)
     files = {"README.md": readme(None, "setup"), "extract.txt": extract_txt("initial setup, before any chart opened")}
     check_no_secrets(cfg, list(files.values()))
+    sync_to_remote(git("symbolic-ref", "--short", "HEAD", check=False) or "main")
     for name, text in files.items():
         (REPO_DIR / name).write_text(text, encoding="utf-8", newline="\n")
     git("add", *files)

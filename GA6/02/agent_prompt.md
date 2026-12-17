@@ -16,6 +16,11 @@ It commits the report to the student's public GitHub repo, submits the permalink
 `{"correct", "total", "score"}`. Missing or wrong dates score zero. You may resubmit until the
 deadline and the best score counts. Stop as soon as `correct == total`.
 
+If the submission fails with a server-side error that isn't about your values (on 17 Dec every submission
+got `Invalid redirect value ... fetch_redirect_error` for 3 hours), don't wait and retry yourself. Once your
+report is published, write `agent_notes.md` and exit. The watcher re-sends your newest permalink every
+2 minutes until the window closes.
+
 ## Already done (all in {{RUN}})
 
 - `chart_url.txt`: the chart link. **It signs the student in. Never print it in your replies, never publish it,
