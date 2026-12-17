@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       replay:
-        description: "First a dry run of past tasks (last 24 h) whose slug starts with this, e.g. relay. Sends nothing."
+        description: "Instead of listening: dry run of past tasks (last 24 h) whose slug starts with this, e.g. relay. Sends nothing; the next run listens."
         default: ""
 concurrency:
   group: p2-agent
@@ -45,9 +45,13 @@ jobs:
         if: steps.open.outputs.go
         timeout-minutes: 350
         # exit code 2 = a setup problem a new run won't fix, e.g. a revoked Telegram session
+        # A replay run only does the dry run, so its log can be read right away; the next run listens as usual.
         run: |
-          if [ -n "$REPLAY" ]; then uv run agent.py --replay "$REPLAY" --hours 24 || true; fi
-          uv run agent.py --listen --minutes 335 || { echo "code=$?" >> "$GITHUB_OUTPUT"; exit 1; }
+          if [ -n "$REPLAY" ]; then
+            uv run agent.py --replay "$REPLAY" --hours 24 || { echo "code=$?" >> "$GITHUB_OUTPUT"; exit 1; }
+          else
+            uv run agent.py --listen --minutes 335 || { echo "code=$?" >> "$GITHUB_OUTPUT"; exit 1; }
+          fi
         env:
           REPLAY: ${{ inputs.replay }}
           TG_API_ID: ${{ secrets.TG_API_ID }}
