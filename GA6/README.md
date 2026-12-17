@@ -138,6 +138,12 @@ come out exact, with the right assignment ID.
 
 ## Things that tripped me up
 
+- **17 Dec window (03:00–06:00): right values, never graded.** The agent read all 12 values from per-point
+  tooltip PNGs within 3 minutes, but every one of my submissions failed with a server error while 17 other
+  students got full marks. My `extract.txt` was the whole source code, which says `quizSign` 21 times, so a
+  leak check most likely flagged it. `extract.txt` is now short instructions plus `hooks.js`, and
+  `publish.py` refuses to publish anything that looks like a credential. The laptop and Actions watchers
+  also jammed the report repo with a rebase conflict, so each publish now starts from GitHub's latest commit.
 - **The browser delivers only ~60 mouse events a second.** Chrome lines trusted input up with frames
   (16.6 ms per move with or without my hooks, and no flag changed it). Brute-force grids took minutes, so the
   sweep goes where tooltips are (axis row, label columns, mark centres) and stops when the series is complete.

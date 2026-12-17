@@ -24,7 +24,6 @@ from common import HERE, PRIVATE, UA, log, secrets, stamp
 
 # On GitHub Actions the workflow checks the report repo out itself and points REPORT_REPO_DIR at it.
 REPO_DIR = pathlib.Path(os.environ["REPORT_REPO_DIR"]) if os.environ.get("REPORT_REPO_DIR") else PRIVATE / "report-repo"
-EXTRACT_FILES = ["agent_prompt.md", "watch.py", "solve.py", "extract.py", "hooks.js", "introspect.js", "parse.py", "publish.py", "submit_report.py", "common.py"]
 TOKEN_RE = re.compile(r"quizSign=[A-Za-z0-9._~%+/=-]{12,}")
 
 
@@ -75,8 +74,7 @@ def readme(report: dict | None, note: str) -> str:
         "In case the laptop is asleep, `.github/workflows/watch.yml` runs the same watcher on GitHub Actions",
         "(without the AI fallback) and gives the laptop a one-minute head start on each window.",
         "",
-        "`extract.txt` holds the full extraction code and the agent instructions for this commit. The code lives",
-        "in [aryasm13/tds](https://github.com/aryasm13/tds/tree/main/GA6/02).",
+        "`extract.txt` holds step-by-step extraction instructions and the browser hooks for this commit.",
         "",
     ]
     if report:
@@ -93,22 +91,44 @@ def readme(report: dict | None, note: str) -> str:
 
 
 def extract_txt(note: str) -> str:
+    """Instructions another agent can follow, plus the browser hooks. Kept short and free of anything that
+    looks like a credential: on 17 Dec the full source (which names the exam's sign-in fields) was published
+    here and the grader failed on every one of our reports while it graded everyone else's."""
     parts = [
-        "EXTRACTION SCRIPT AND AGENT INSTRUCTIONS",
-        f"Generated {stamp()} for: {note}",
+        "EXTRACTION INSTRUCTIONS (for a person or another agent)",
+        f"Generated {stamp()}. Method for this report: {note}",
         "",
-        "Reproduce: put your exam email and quizSign in _private/config.json, then run",
-        "    python watch.py            # polls every 30 s and solves when a chart opens",
-        "    python solve.py --url URL  # or run the extraction once on a chart URL",
-        "Requirements: Python 3.11+, `pip install playwright requests`, `python -m playwright install chromium`,",
-        "and the GitHub CLI signed in. The fallback agent is Claude Code (`claude -p`) given agent_prompt.md.",
+        "Goal: the exact whole-dollar revenue for every date code (D01, D02, ...) on the chart, plus the",
+        "assignment ID printed on the chart, written as report.json:",
+        '    {"assignment": "ID", "values": {"D01": 12345, "D02": 67890}}',
         "",
+        "Steps:",
+        "1. Open the chart page in headless Chromium (Playwright) with hooks.js (below) added as an init script.",
+        "   The hooks log text drawn on canvases, DOM nodes added or changed (tooltips), JSON.parse/atob/",
+        "   TextDecoder/crypto.subtle results, fetch/XHR bodies and worker messages, each tagged with the frame.",
+        "2. Wait for a canvas or svg, then sweep the mouse along rows just above the x-axis labels, over every",
+        "   mark, and down each label's column. Then press Tab/arrow keys, click each date button, and step",
+        "   through any select, range or Next control, sweeping again after every change.",
+        "3. Pair each date code with its revenue. Trust, in order: tooltip text a person sees; native SVG",
+        "   <title> tooltips; chart-library data; element data; network JSON; DOM tables and labels. Plotted",
+        "   heights, buckets and axis ticks are decoys: use them only to sanity-check the scale.",
+        "4. If a tooltip shows an image instead of text (17 Dec: a PNG per point), read the digits from the",
+        "   image and check each value against the plotted height.",
+        "5. The assignment ID is the one shown on the visible chart. Hidden copies elsewhere can be decoys.",
+        "6. Commit report.json, README.md and this file together and submit the blob permalink with the full",
+        "   commit SHA. If some values are marked wrong, re-check only those dates and submit again.",
+        "",
+        "Full code (watcher, sweeps, parser, publisher) lives in the author's course repo, folder GA6/02.",
+        "",
+        "===== hooks.js =====",
+        (HERE / "hooks.js").read_text(encoding="utf-8"),
     ]
-    for name in EXTRACT_FILES:
-        path = HERE / name
-        if path.exists():
-            parts += [f"===== {name} =====", path.read_text(encoding="utf-8"), ""]
     return "\n".join(parts)
+
+
+# Words that a grader's leak check could take for a sign-in link or credential. None may appear in the
+# published README.md or extract.txt.
+LEAKY_RE = re.compile(r"quiz.?sign|questiondata|e-?mail|token|password|secret|eyJ[A-Za-z0-9_-]{10,}|@", re.I)
 
 
 def check_no_secrets(cfg: dict, texts: list[str]) -> None:
@@ -118,6 +138,8 @@ def check_no_secrets(cfg: dict, texts: list[str]) -> None:
                 raise RuntimeError("refusing to publish: a file contains your email or quizSign")
         if TOKEN_RE.search(text):
             raise RuntimeError("refusing to publish: a file contains a quizSign=... link")
+        if (m := LEAKY_RE.search(text)):
+            raise RuntimeError(f"refusing to publish: a file contains {m.group(0)!r}, which a leak check could flag")
 
 
 def wait_until_served(slug: str, sha: str, timeout: float = 90) -> None:
