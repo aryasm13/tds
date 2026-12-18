@@ -43,3 +43,10 @@ ga6-night-chart-config*.json
 GA6/03/
 GA6/04/
 GA6/05/
+
+# GA7: build files of the offline question tools
+GA7/tools/ga7.js
+GA7/tools/ga7.local.mjs
+GA7/tools/questions.txt
+GA7/tools/node_modules/
+GA7/tools/package*.json

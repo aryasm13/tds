@@ -1,0 +1,2 @@
+// Put your word in the name and your code in vars.CODE, then `npx wrangler deploy`.
+{ "name": "YOUR-WORD-api", "main": "worker.js", "compatibility_date": "2026-12-01", "vars": { "CODE": "TDS-XXXXXX" } }

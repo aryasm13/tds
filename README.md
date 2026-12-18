@@ -20,6 +20,7 @@ Science*, cleaned up so classmates can follow along. Every student gets differen
 | [GA5](GA5/README.md) | Done | One Vercel app (RAG + safety router), Ollama/FAISS ranking, ball tracker, poster peer review |
 | ROE | Done | A timed maze game with the questions inside it, played on the exam page, so there's no code |
 | [GA6](GA6/README.md) | In progress | Funny Singing Review on the exam page; an unattended agent for the night chart question |
+| [GA7](GA7/README.md) | Done | Cloudflare Workers + page, Hugging Face Spaces, fixed notes API, offline JWT/CVSS/MCP/Juice Shop answers |
 | [Project 2](PROJECT2/README.md) | In progress | Telegram bot: attendance tool, overnight agent, notes on the participation guesses and group games |
 
 ## What's deployed where
@@ -36,6 +37,8 @@ Science*, cleaned up so classmates can follow along. Every student gets differen
 | GA3 | 6, 7 | `zapata_face.glb`, `morph.mp4` | Raw GitHub URL | `GA3/06`, `GA3/07` |
 | GA5 | 1 | `POST /query` (RAG over the 50-passage knowledge base) | Vercel | `GA5/ga5-api` |
 | GA5 | 4 | `POST /classify` (agent-harness safety router) | Vercel | `GA5/ga5-api` |
+| GA7 | 2, 3, 7 | Mean API, `tds-code` page, fixed notes API | Cloudflare Workers | `GA7/02`, `GA7/03`, `GA7/07` |
+| GA7 | 4 | Static Space + Gradio `calc` Space | Hugging Face Spaces | `GA7/04` |
 | GA6 | 2 | Night chart watcher (runs on my laptop) publishing `report.json` permalinks | [tds-ga6-night-chart](https://github.com/aryasm13/tds-ga6-night-chart) | `GA6/02` |
 
 Each assignment's README has the exact deploy steps and the environment variables it needs.
@@ -64,6 +67,10 @@ Each assignment's README has the exact deploy steps and the environment variable
 │   └── ga5-api/                      Q1 /query and Q4 /classify in one FastAPI app (Vercel)
 ├── GA6/
 │   └── 02/                           Q2  night chart agent: watcher, Playwright capture, parser, publisher, mocks
+├── GA7/
+│   ├── 02/ 03/ 07/                   Q2 mean API, Q3 page, Q7 fixed notes API (Cloudflare)
+│   ├── 04/                           Q4  static + Gradio Spaces
+│   └── tools/                        Q1, 6, 8, 9, 11: print your questions offline and solve them
 └── PROJECT2/
     ├── README.md                     bot setup, answering rules, participation guesses, group games
     ├── attendance.py                 Attendance: students in 15+ of 20 Meet sessions (reports stay in _private/)

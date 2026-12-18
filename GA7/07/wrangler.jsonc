@@ -1,0 +1,8 @@
+// Copy USERS and NOTES from your starter worker.js into these two JSON strings, then `npx wrangler deploy`.
+{
+  "name": "YOUR-WORD-notes", "main": "worker.js", "compatibility_date": "2026-12-01",
+  "vars": {
+    "USERS": "{\"tok_aaaa\": \"alice\", \"tok_bbbb\": \"bob\"}",
+    "NOTES": "{\"101\": {\"owner\": \"alice\", \"text\": \"alice note 1\"}, \"202\": {\"owner\": \"bob\", \"text\": \"bob note 1\"}}"
+  }
+}
