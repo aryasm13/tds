@@ -50,7 +50,15 @@ jobs:
           if [ -n "$REPLAY" ]; then
             uv run agent.py --replay "$REPLAY" --hours 24 || { echo "code=$?" >> "$GITHUB_OUTPUT"; exit 1; }
           else
-            uv run agent.py --listen --minutes 335 || { echo "code=$?" >> "$GITHUB_OUTPUT"; exit 1; }
+            # Overnight tasks come 02:00-06:30 IST: a run that would end then stops at 02:00, so no changeover falls inside
+            mins=335
+            end=$(TZ=Asia/Kolkata date -d "+$mins min" +%H%M)
+            if [ "$end" -ge 200 ] && [ "$end" -lt 630 ]; then
+              mins=$(( ($(TZ=Asia/Kolkata date -d 02:00 +%s) - $(date +%s)) / 60 ))
+              [ "$mins" -lt 0 ] && mins=$((mins + 1440))
+            fi
+            echo "listening $mins minutes"
+            uv run agent.py --listen --minutes "$mins" || { echo "code=$?" >> "$GITHUB_OUTPUT"; exit 1; }
           fi
         env:
           REPLAY: ${{ inputs.replay }}
