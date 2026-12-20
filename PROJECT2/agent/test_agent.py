@@ -430,7 +430,7 @@ class RelayTG:
             yield types.SimpleNamespace(id=id, is_group=group, entity=types.SimpleNamespace(id=id, participants_count=count))
 
     async def iter_participants(self, entity, limit=None):
-        for uid in {-400: (ME, 7, 8), GROUP: (ME, 5, 6, BOT)}[entity.id]:
+        for uid in {-400: (ME, 7, 8), GROUP: (ME, 5, 6, BOT)}[getattr(entity, "id", entity)]:
             yield types.SimpleNamespace(id=uid)
 
 
@@ -570,3 +570,17 @@ def test_relay_tasks_skip_the_model_and_share_one_slot():
         await asyncio.gather(a.handle(BOT, Msg(10, relay_text(), BOT), SLUG), a.handle(GROUP, Msg(20, GROUP_COPY, BOT), SLUG))
     asyncio.run(run())
     assert calls == [BOT]
+
+
+def test_relay_reminds_teammates_once_per_step():
+    tg = RelayTG([], [])
+    a = relay_agent(tg)
+    start = datetime.now(timezone.utc) - timedelta(minutes=45)  # past the 10 and 40 minute steps
+    dl = datetime.now(agent.IST) + timedelta(hours=2)
+    for _ in range(3):
+        rows = [(ME, True, False, t) for c, t, _ in tg.sent if c == GROUP]
+        asyncio.run(a.relay_nudge(GROUP, rows, SLUG, [2, 3], start, dl))
+    sent = [t for c, t, _ in tg.sent if c == GROUP]
+    assert len(sent) == 2 and all("reminder" in t and "fragment(s) 2, 3" in t for t in sent)
+    assert "tg://user?id=5" in sent[0] and "tg://user?id=6" in sent[0] and f"id={BOT}" not in sent[0]
+    assert agent.relay_fragments([(ME, True, False, sent[0])], SLUG, 1, F1, 3) == {1: F1}  # not read as fragments

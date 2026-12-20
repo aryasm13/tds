@@ -58,6 +58,7 @@ MEMBERS = re.compile(r"\beach of the (\w+) members\b", re.I)
 VERDICT = re.compile(r"correct|wrong|right|accept|record|receiv|submi|tries|attempt|closed|deadline|mark|score|saved", re.I)
 TASKLIKE = re.compile(r"\bDeadline:\s*\d", re.I)  # a new bot message with this but no known answer format is reported
 RELAY_POLL = 45  # seconds between looks at the group
+NUDGE_AT = (10, 40, 90, 150)  # minutes after a relay task when teammates whose fragments are missing get a reminder
 RELAY_TRIES = int(os.environ.get("AGENT_RELAY_TRIES") or 2)  # leave a try for me: a bad fragment from a teammate costs one
 SKIP = ("attendance", "participation", "split", "guess")
 CORRECT = re.compile(r"^\s*(correct\b|you finished|you.ve already completed)", re.I | re.M)
@@ -555,6 +556,8 @@ class Agent:
                     sent = True
                     await self.notify(f"P2 agent · {slug}\nposted my fragment {my_n} in the P2 group; waiting for "
                                       f"{', '.join(map(str, missing)) or 'nothing'} until {dl:%d %b %H:%M} IST")
+            if missing and posted and not self.dry and self.wait:
+                await self.relay_nudge(group, rows, slug, missing, mine.date, dl)
             if not missing and (answer := "-".join(known[k] for k in range(1, n + 1))) not in answers:
                 if self.dry:
                     return f"dry run, would submit: {answer}"
@@ -616,6 +619,28 @@ class Agent:
                 log(f"P2 group: chat {d.id}")
                 break
         return self.group
+
+    async def relay_nudge(self, group, rows, slug, missing, start, dl):
+        """Remind my teammates in the group, with an @mention so muted chats still notify them, at most once per step
+        of NUDGE_AT minutes after the task. Counted from the group, so a new run doesn't repeat one."""
+        now = datetime.now(IST)
+        due = sum(start.astimezone(IST) + timedelta(minutes=t) <= now for t in NUDGE_AT)
+        sent = sum(me and slug in text and "reminder" in text for _, me, _, text in rows)
+        if sent >= due or now > dl:
+            return
+        tags = []
+        try:
+            async for u in self.client.iter_participants(group, limit=9):
+                if u.id not in (self.me.id, self.bot.id) and not getattr(u, "bot", False):
+                    name = re.sub(r"[\[\]()*_`~|\\]", "", getattr(u, "first_name", None) or "teammate").strip() or "teammate"
+                    tags.append(f"[{name}](tg://user?id={u.id})")
+        except Exception:
+            pass
+        text = (f"{' '.join(tags)} {slug} reminder: still need fragment(s) {', '.join(map(str, missing))}. "
+                f"Open the bot's relay DM and paste your line here: {slug} fragment <your number>: <your code>. "
+                f"Don't answer the bot until all are here. Deadline {dl:%H:%M} IST.").strip()
+        await self.client.send_message(group, text, parse_mode="md" if tags else None)
+        log(f"relay {slug}: reminder {sent + 1} sent")
 
     async def group_rows(self, group, since):
         """(sender id, from me, from the bot, text) for the group's messages since `since`, oldest first."""
