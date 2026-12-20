@@ -496,7 +496,7 @@ class Agent:
             if result.startswith("waiting"):  # a relay still collecting fragments: this or the next run carries on
                 return
             await self.notify(f"P2 agent · {slug}\n{result}")
-            if result.startswith(("skipped", "gave up")):  # not again at every rescan
+            if result.startswith(("skipped", "gave up", "timed out")):  # not again at every rescan
                 self.pause[msg] = time.time() + (6 if result.startswith("skipped") and not relay else 1) * 3600
         except Exception as e:  # keep going with other tasks; retry after 2, 4, 8 ... minutes, at most 2 hours
             n = self.fails[msg] = self.fails.get(msg, 0) + 1
@@ -527,6 +527,8 @@ class Agent:
             log(f"relay {slug}: P2 group not found")
             return "skipped: couldn't find my P2 group (at most 8 members, the bot among them); set AGENT_GROUP"
         dl = deadline_of(mine) or mine.date.astimezone(IST) + timedelta(hours=6)
+        if datetime.now(IST) > dl and self.replay is None:  # e.g. a later bot message in the group named the slug
+            return None
         since = min(m.date for m in copies) - timedelta(minutes=10)  # older messages belong to earlier rounds
         ids, line, seen = {m.id for m in copies}, f"{slug} fragment {my_n}: {token}", None
         sent, tried = False, []  # also kept here, in case the chat history lags behind what was just sent
