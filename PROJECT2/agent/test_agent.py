@@ -575,12 +575,12 @@ def test_relay_tasks_skip_the_model_and_share_one_slot():
 def test_relay_reminds_teammates_once_per_step():
     tg = RelayTG([], [])
     a = relay_agent(tg)
-    start = datetime.now(timezone.utc) - timedelta(minutes=45)  # past the 10 and 40 minute steps
+    start = datetime.now(timezone.utc) - timedelta(minutes=45)  # past the 15 minute step
     dl = datetime.now(agent.IST) + timedelta(hours=2)
     for _ in range(3):
         rows = [(ME, True, False, t) for c, t, _ in tg.sent if c == GROUP]
         asyncio.run(a.relay_nudge(GROUP, rows, SLUG, [2, 3], start, dl))
     sent = [t for c, t, _ in tg.sent if c == GROUP]
-    assert len(sent) == 2 and all("reminder" in t and "fragment(s) 2, 3" in t for t in sent)
+    assert len(sent) == 1 and all("reminder" in t and "fragment(s) 2, 3" in t for t in sent)
     assert "tg://user?id=5" in sent[0] and "tg://user?id=6" in sent[0] and f"id={BOT}" not in sent[0]
     assert agent.relay_fragments([(ME, True, False, sent[0])], SLUG, 1, F1, 3) == {1: F1}  # not read as fragments
