@@ -39,10 +39,6 @@ GA6/02/mock/_out/
 # GA6: the exported exam sign-in, wherever the browser saved it
 ga6-night-chart-config*.json
 
-# GA6 creative entries (Q3-Q5): private until the peer review closes on 20 Dec
-GA6/03/
-GA6/04/
-GA6/05/
 
 # GA7: build files of the offline question tools
 GA7/tools/ga7.js

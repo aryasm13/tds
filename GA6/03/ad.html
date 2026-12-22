@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TRIO lunch box - 10 second ad</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#ffd23f;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:#1d1a2b}
+.stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+.scene{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.5vmin;opacity:0;text-align:center;padding:4vmin}
+@keyframes in{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+@keyframes out{from{opacity:1}to{opacity:0;visibility:hidden}}
+@keyframes pop{0%{opacity:0;transform:scale(.4)}70%{opacity:1;transform:scale(1.12)}100%{opacity:1;transform:scale(1)}}
+@keyframes rise{from{opacity:0;transform:translateY(4vmin)}to{opacity:1;transform:none}}
+@keyframes drop{0%{opacity:0;transform:translateY(-30px)}60%{opacity:1;transform:translateY(4px)}100%{opacity:1;transform:none}}
+@keyframes flood{from{transform:scale(0)}to{transform:scale(1)}}
+@keyframes shake{0%,100%{transform:rotate(0)}25%{transform:rotate(-4deg)}75%{transform:rotate(4deg)}}
+@keyframes lid{0%{transform:translateY(0) rotate(0)}100%{transform:translateY(-140px) rotate(-14deg);opacity:0}}
+@keyframes bg{0%,24%{background:#ffd23f}26%,76%{background:#fff4dc}78%,100%{background:#1d1a2b}}
+body{animation:bg 10s linear forwards}
+
+/* scene 1: 0 - 2.6s, one big compartment, everything mixes */
+#s1{animation:in .35s ease-out 0s forwards,out .35s ease-in 2.4s forwards}
+#s1 h1{font-size:8vmin;line-height:1.05;font-weight:900;letter-spacing:-.02em}
+#s1 h1 span{display:inline-block;opacity:0;animation:rise .4s ease-out forwards}
+#s1 h1 span:nth-child(1){animation-delay:.15s}
+#s1 h1 span:nth-child(3){animation-delay:.75s}
+#s1 .sub{font-size:4.2vmin;font-weight:700;opacity:0;animation:rise .4s ease-out 1.4s forwards;background:#1d1a2b;color:#ffd23f;padding:.6vmin 2.4vmin;border-radius:99px}
+#s1 svg{width:46vmin;height:auto;animation:shake .25s ease-in-out 1.1s 3}
+#s1 .mess{transform-origin:120px 80px;transform:scale(0);animation:flood 1.1s ease-out .35s forwards}
+
+/* scene 2: 2.6 - 7.6s, TRIO opens, three foods, three rooms */
+#s2{animation:in .35s ease-out 2.6s forwards,out .35s ease-in 7.4s forwards}
+#s2 h2{font-size:6.6vmin;font-weight:900;letter-spacing:-.02em;opacity:0;animation:rise .4s ease-out 3.0s forwards}
+#s2 h2 em{font-style:normal;color:#e4572e}
+#s2 svg{width:min(78vmin,92vw);height:auto;overflow:visible}
+#s2 .lid{animation:lid .6s ease-in 3.1s forwards}
+#s2 .food{opacity:0;animation:drop .45s cubic-bezier(.3,1.4,.6,1) forwards}
+#s2 .f1{animation-delay:3.7s}#s2 .f2{animation-delay:4.2s}#s2 .f3{animation-delay:4.7s}
+#s2 .tag{opacity:0;animation:pop .4s ease-out forwards}
+#s2 .t1{animation-delay:3.9s}#s2 .t2{animation-delay:4.4s}#s2 .t3{animation-delay:4.9s}
+#s2 .facts{display:flex;gap:3vmin;opacity:0;animation:rise .45s ease-out 5.6s forwards}
+#s2 .fact{background:#1d1a2b;color:#fff;border-radius:2vmin;padding:1.2vmin 3vmin;font-size:4.6vmin;font-weight:900;line-height:1.1}
+#s2 .fact small{display:block;font-size:2.4vmin;font-weight:600;color:#ffd23f;letter-spacing:.06em;text-transform:uppercase}
+
+/* scene 3: 7.6 - 10s, brand, price */
+#s3{animation:in .4s ease-out 7.7s forwards;color:#fff}
+#s3 .logo{display:flex;align-items:center;gap:2.4vmin;opacity:0;animation:pop .5s ease-out 7.8s forwards}
+#s3 .logo b{font-size:15vmin;font-weight:900;letter-spacing:.04em;line-height:1}
+#s3 .dots{display:flex;gap:1.4vmin}
+#s3 .dots i{width:5vmin;height:5vmin;border-radius:1.2vmin;display:block}
+#s3 .line{font-size:5.4vmin;font-weight:800;opacity:0;animation:rise .4s ease-out 8.4s forwards}
+#s3 .price{font-size:13vmin;font-weight:900;color:#ffd23f;line-height:1;opacity:0;animation:pop .5s ease-out 8.9s forwards}
+#s3 .spec{font-size:3vmin;color:#cfc9e8;letter-spacing:.08em;text-transform:uppercase;opacity:0;animation:rise .4s ease-out 9.2s forwards}
+</style>
+</head>
+<body>
+<div class="stage">
+
+  <section class="scene" id="s1" aria-label="One-compartment box where everything mixes">
+    <h1><span>Rajma in the rice.</span><br><span>Rice in the salad.</span></h1>
+    <svg viewBox="0 0 240 160" aria-hidden="true">
+      <rect x="10" y="20" width="220" height="130" rx="22" fill="#8e8aa3"/>
+      <rect x="22" y="32" width="196" height="106" rx="14" fill="#f3efe4"/>
+      <g fill="#fff"><ellipse cx="60" cy="70" rx="8" ry="4"/><ellipse cx="80" cy="96" rx="8" ry="4"/><ellipse cx="150" cy="60" rx="8" ry="4"/><ellipse cx="170" cy="110" rx="8" ry="4"/></g>
+      <g class="mess">
+        <path d="M40 60 C70 30 130 40 170 50 C210 60 210 110 180 125 C140 140 80 135 50 120 C25 105 25 80 40 60Z" fill="#9a4a1b" opacity=".92"/>
+        <circle cx="90" cy="80" r="7" fill="#5a2a0e"/><circle cx="130" cy="98" r="6" fill="#5a2a0e"/><circle cx="160" cy="76" r="6" fill="#5a2a0e"/>
+        <circle cx="70" cy="104" r="5" fill="#3f9d4a"/><circle cx="148" cy="116" r="5" fill="#e4572e"/><circle cx="112" cy="62" r="5" fill="#3f9d4a"/>
+      </g>
+    </svg>
+    <p class="sub">Every. Single. Day.</p>
+  </section>
+
+  <section class="scene" id="s2" aria-label="TRIO lunch box with three compartments">
+    <h2>Give every food <em>its own room.</em></h2>
+    <svg viewBox="0 0 400 230" aria-hidden="true">
+      <!-- box -->
+      <rect x="10" y="30" width="380" height="190" rx="30" fill="#e4572e"/>
+      <rect x="24" y="44" width="352" height="162" rx="20" fill="#fffaf0"/>
+      <rect x="196" y="50" width="8" height="150" rx="4" fill="#e4572e"/>
+      <rect x="204" y="121" width="166" height="8" rx="4" fill="#e4572e"/>
+      <!-- rice -->
+      <g class="food f1">
+        <rect x="34" y="54" width="154" height="142" rx="14" fill="#fbf3dc"/>
+        <g fill="#fff" stroke="#e8dcbc" stroke-width="1.2">
+          <ellipse cx="60" cy="80" rx="9" ry="4" transform="rotate(20 60 80)"/><ellipse cx="90" cy="72" rx="9" ry="4" transform="rotate(-30 90 72)"/>
+          <ellipse cx="130" cy="84" rx="9" ry="4"/><ellipse cx="160" cy="70" rx="9" ry="4" transform="rotate(40 160 70)"/>
+          <ellipse cx="70" cy="120" rx="9" ry="4" transform="rotate(-15 70 120)"/><ellipse cx="108" cy="110" rx="9" ry="4" transform="rotate(35 108 110)"/>
+          <ellipse cx="150" cy="120" rx="9" ry="4" transform="rotate(-40 150 120)"/><ellipse cx="80" cy="160" rx="9" ry="4" transform="rotate(10 80 160)"/>
+          <ellipse cx="120" cy="150" rx="9" ry="4" transform="rotate(-25 120 150)"/><ellipse cx="160" cy="170" rx="9" ry="4" transform="rotate(30 160 170)"/>
+          <ellipse cx="55" cy="180" rx="9" ry="4" transform="rotate(-10 55 180)"/><ellipse cx="135" cy="184" rx="9" ry="4"/>
+        </g>
+      </g>
+      <!-- rajma -->
+      <g class="food f2">
+        <rect x="210" y="54" width="156" height="63" rx="12" fill="#b5541f"/>
+        <g fill="#6b2a0c"><ellipse cx="235" cy="76" rx="9" ry="6"/><ellipse cx="270" cy="92" rx="9" ry="6"/><ellipse cx="300" cy="72" rx="9" ry="6"/><ellipse cx="335" cy="95" rx="9" ry="6"/><ellipse cx="250" cy="104" rx="8" ry="5"/><ellipse cx="320" cy="68" rx="8" ry="5"/></g>
+        <path d="M222 66 q20 -6 40 0" stroke="#e08a4e" stroke-width="3" fill="none" opacity=".6"/>
+      </g>
+      <!-- salad -->
+      <g class="food f3">
+        <rect x="210" y="133" width="156" height="63" rx="12" fill="#cdeab0"/>
+        <circle cx="236" cy="160" r="12" fill="#7cc24a" stroke="#3f8f2a" stroke-width="3"/><circle cx="236" cy="160" r="4" fill="#e9f7d2"/>
+        <circle cx="276" cy="176" r="12" fill="#7cc24a" stroke="#3f8f2a" stroke-width="3"/><circle cx="276" cy="176" r="4" fill="#e9f7d2"/>
+        <circle cx="300" cy="150" r="10" fill="#e4352e"/><circle cx="340" cy="172" r="10" fill="#e4352e"/><circle cx="330" cy="146" r="9" fill="#7cc24a" stroke="#3f8f2a" stroke-width="3"/>
+        <path d="M250 186 l20 -6 M310 186 l18 -8" stroke="#f0c419" stroke-width="5" stroke-linecap="round"/>
+      </g>
+      <!-- labels -->
+      <g font-weight="900" font-size="20" text-anchor="middle">
+        <g class="tag t1"><rect x="66" y="112" width="90" height="34" rx="17" fill="#1d1a2b"/><text x="111" y="136" fill="#fff">RICE</text></g>
+        <g class="tag t2"><rect x="243" y="68" width="90" height="34" rx="17" fill="#1d1a2b"/><text x="288" y="92" fill="#fff">RAJMA</text></g>
+        <g class="tag t3"><rect x="243" y="148" width="90" height="34" rx="17" fill="#1d1a2b"/><text x="288" y="172" fill="#fff">SALAD</text></g>
+      </g>
+      <!-- lid -->
+      <g class="lid"><rect x="4" y="22" width="392" height="204" rx="34" fill="#c43f1c"/><text x="200" y="138" fill="#fff" font-size="54" font-weight="900" text-anchor="middle" letter-spacing="6">TRIO</text></g>
+    </svg>
+    <div class="facts">
+      <div class="fact"><small>compartments</small>3</div>
+      <div class="fact"><small>capacity</small>700 ml</div>
+    </div>
+  </section>
+
+  <section class="scene" id="s3" aria-label="TRIO, 349 rupees">
+    <div class="logo"><div class="dots"><i style="background:#fbf3dc"></i><i style="background:#b5541f"></i><i style="background:#7cc24a"></i></div><b>TRIO</b></div>
+    <p class="line">No more mixing. Just lunch.</p>
+    <p class="price">₹349</p>
+    <p class="spec">Lunch box · 700 ml · 3 compartments</p>
+  </section>
+
+</div>
+</body>
+</html>

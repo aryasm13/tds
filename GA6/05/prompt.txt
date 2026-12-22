@@ -1,0 +1,9 @@
+Write index.html in ONE write call, then stop: no read, no edit, no explanation.
+
+Vanilla JS, one full-window <canvas> (devicePixelRatio aware), requestAnimationFrame, no libraries or fonts, under 12 KB, no errors. Time everything from performance.now() so it plays the same at any frame rate. Must look stunning from the first frame.
+
+A 10-second cinematic particle show with 4000 glowing particles (globalCompositeOperation 'lighter', motion trails by filling translucent black each frame). Each particle lerps between per-phase targets with easeInOutCubic:
+0-3s: particles spiral in from the edges into a rotating 3D galaxy (perspective projection, hues purple to cyan to gold).
+3-6s: they fly into the word "WOW" (sample points from an offscreen canvas drawn in bold 220px sans-serif), shimmering.
+6-8s: the word explodes into firework bursts with gravity and sparkle.
+8-10s: they regroup into a pulsing heart (parametric heart curve) with a soft glow.
