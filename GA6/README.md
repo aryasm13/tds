@@ -1,7 +1,8 @@
 # GA6 – Tools in Data Science (Sep 2026)
 
 My GA6 work: an unattended agent for "The chart without a CSV", the question that opens at odd hours for a
-short time and wants the exact revenue behind an interactive chart.
+short time and wants the exact revenue behind an interactive chart, plus three creative entries that
+classmates judged: an HTML ad, a data poster and a prompt for an animation.
 
 > This is my personal repo and it's **not affiliated with or endorsed by IIT Madras**.
 
@@ -15,13 +16,13 @@ short time and wants the exact revenue behind an interactive chart.
 |---|--------|------------|--------------|
 | 1 | – | Funny Singing Review: pick the funnier ROE recording in 8 pairs, on the exam page | Synced automatically |
 | 2 | [`02/`](02/) | Watcher + browser extraction + publisher for the night chart, with a Claude Code fallback | GitHub permalink to `report.json` |
-| 3 | `03/` | 10-second silent HTML ad for a ₹349, 700 ml, three-compartment lunch box (CSS animation, no JS) | HTML upload, < 100 KB |
-| 4 | `04/` | SHRUG poster: one finding, a static SVG poster built by `make_poster.py`, and a DuckDB query that checks it | HTML + sentence + SQL |
-| 5 | `05/` | A < 1 KB prompt for the Pi coding agent (GPT-6 Luna) to write a 10-second canvas animation | Prompt text |
+| 3 | [`03/`](03/) | 10-second silent HTML ad for a ₹349, 700 ml, three-compartment lunch box (CSS animation, no JS) | HTML upload, < 100 KB |
+| 4 | [`04/`](04/) | SHRUG poster: one finding, a static SVG poster built by `make_poster.py`, and a DuckDB query that checks it | HTML + sentence + SQL |
+| 5 | [`05/`](05/) | A < 1 KB prompt for the Pi coding agent (GPT-6 Luna) to write a 10-second canvas animation | Prompt text |
 | 6 | – | Judge classmates' work: 8 ads, 8 posters, 8 animations, 19–20 Dec | On the exam page |
 
-Folders 3–5 are classmates-vs-classmates creative entries, so I keep them out of the repo (`.gitignore`) until
-the peer review closes on 20 Dec, and add them after.
+Folders 3–5 were creative entries judged by classmates, so I kept them out of the repo until the peer review
+closed on 20 Dec.
 
 The reports themselves go to a separate public repo, [aryasm13/tds-ga6-night-chart](https://github.com/aryasm13/tds-ga6-night-chart),
 because the grader wants `report.json`, `README.md` and `extract.txt` together at one commit.
@@ -136,7 +137,34 @@ The four mocks: Chart.js with canvas tooltips and a decoy table, D3 with an HTML
 in a closed shadow root, and paged SVG bars with native `<title>` tooltips plus a decoy JSON block. All four
 come out exact, with the right assignment ID.
 
+## The creative entries (Q3–Q5)
+
+- **Q3 ad** ([`03/ad.html`](03/ad.html), about 9 KB): one HTML file, CSS keyframes only, no JavaScript, no images
+  and no external fonts, so it plays the same everywhere and stays far under the 100 KB limit. Every scene is
+  timed against one 10-second loop.
+- **Q4 poster** ([`04/`](04/)): one finding from the SHRUG district pollution data, that estimated PM2.5 rose in
+  almost every district between 1998 and 2020. `make_poster.py` reads `districts.csv` and `pollution.csv` and
+  writes `poster.html`, a static page with inline SVG and no scripts. `query.sql` is the DuckDB query that checks
+  the finding (`finding.txt`) over the `pollution` table:
+
+  ```bash
+  cd GA6/04
+  python make_poster.py
+  uv run --with duckdb python -c "import duckdb; duckdb.sql(\"CREATE VIEW pollution AS SELECT * FROM 'pollution.csv'\"); print(duckdb.sql(open('query.sql').read()))"
+  ```
+
+- **Q5 prompt** ([`05/prompt.txt`](05/prompt.txt), under 1 KB): the coding agent gets one shot, so the prompt
+  fixes everything that can go wrong. It asks for a single write with no follow-up edits, vanilla JS on one
+  full-window canvas, timing from `performance.now()` (so it looks the same at any frame rate) and a
+  strong first frame, then spends the remaining bytes describing the animation.
+
 ## Things that tripped me up
+
+- **18 Dec window (01:43): solved by the fallback.** The chart had a "Week" dropdown that switched between
+  D01–D06 and D07–D12, and the automatic pass read only the first week. The grader's feedback sent it to the
+  Claude Code fallback, which switched weeks, read the digit images in both weeks' tooltips, checked them
+  against the bars and published a full report about five minutes after the window opened. The publish retry
+  added after 17 Dec also worked: the first push was rejected and the resync went through.
 
 - **17 Dec window (03:00–06:00): right values, never graded.** The agent read all 12 values from per-point
   tooltip PNGs within 3 minutes, but every one of my submissions failed with a server error while 17 other

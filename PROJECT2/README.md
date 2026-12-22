@@ -18,12 +18,16 @@ deadlines). These are my notes and tools for it.
 
 Keep the sign-in link and the confirm code private: they link the bot to your account.
 
+If you lose your Telegram account, post on Discourse and tag the course team. Once they've re-linked you, send
+`/relink` from the new account and form your group again. An agent's old Telegram session dies with the account,
+so set the agent up again too.
+
 ## Answering
 
 - Reply to the question's message with your answer, or send `/answer <question> ANSWER`.
 - Each question gets **3 tries a day**, reset at 00:00 IST. Don't spend a try on an answer you haven't checked.
 
-## Questions so far
+## Questions
 
 | Question | What it asks | Tool |
 |---|---|---|
@@ -32,6 +36,7 @@ Keep the sign-in link and the confirm code private: they link the bot to your ac
 | Form a Group (0 marks) | Make a Telegram group of 3 students, add the bot as admin, and each send `/join` there. Unlocks the group games | None: see [Group games](#group-games) |
 | Split the Marks (1 mark) | The group shares 1.5 marks as exactly 1, 0.5 and 0. Each member replies in the group with their share and a reason (max 200 characters) | None: see [Group games](#group-games) |
 | Participation Guess 2 (1 mark) | Same question, deadline 13 December. 0.25 for the last guess before a checkpoint 24 hours earlier, 0.75 for the final guess | None: see [Participation guesses](#participation-guesses) |
+| Participation Guess 3 (1 mark) | Same question, closing 20 December, no checkpoint. Reply `N W`: the count plus an insurance band W. ±10, 25, 50 or 100 pays 1, 0.75, 0.5 or 0.25, and nothing outside the band. W locks at the first answer; only N can change after | None: see [Participation guesses](#participation-guesses) |
 | Overnight tasks (e.g. "Agent, are you awake?") | Short tasks posted at odd hours, answered by an agent from your Telegram account | [`agent/`](agent/) |
 | Agent Relay (1 mark, overnight) | The bot gives each group member a numbered fragment in the private chat. Swap them in the P2 group, then each member submits all of them in order (`1st-2nd-3rd`) | [`agent/`](agent/): posts mine, collects the others, submits |
 
@@ -48,6 +53,9 @@ forecast, not a calculation. What the first round taught (the course published a
 - In round 2 the bot posts the exact count 24 hours before the deadline. Take that count and add the students
   still to come on the last day. The 0.25 for guessing before the checkpoint pulls people in earlier than last
   time, so expect a smaller last-day share than round 1's.
+- Round 3 has no checkpoint, so you guess blind. A narrow band pays more but misses more often. Pick the band
+  whose expected mark (payout × chance the count lands inside it) is highest for how unsure you are. The band
+  can't be changed later, so choose it before your first answer.
 
 ## Group games
 

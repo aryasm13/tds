@@ -48,6 +48,20 @@ Q5 (a bot made in @BotFather) and Q10 (reading a git log) need no code.
   older account (the grader only checks the Space name and the code). `app.py` has one `@spaces.GPU` function
   because ZeroGPU Spaces refuse to start without one; `calc` itself runs on the CPU.
 
+## Running the offline tools
+
+```bash
+cd GA7/tools
+curl -s https://exam.sanand.workers.dev/exam-tds-2026-09-ga7.js -o ga7.js
+npm i lit-html@3
+node questions.mjs you@ds.study.iitm.ac.in > questions.txt
+python solve.py questions.txt
+```
+
+`questions.mjs` patches two lines of the exam module (the DevTools blocker and the page rendering) and imports
+it in Node, so the questions come out exactly as your exam page would show them. `ga7.js`, `questions.txt` and
+the npm files are git-ignored, because they carry your email and values.
+
 ## Things that tripped me up
 
 - The static Space was free, but the same API call for a Gradio Space came back `402 Payment Required`.
