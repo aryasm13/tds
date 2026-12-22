@@ -25,7 +25,7 @@ jobs:
     steps:
       - name: Stop after Project 2 closes
         id: open
-        run: '[ "$(TZ=Asia/Kolkata date +%Y%m%d)" -le 20261222 ] && echo go=1 >> "$GITHUB_OUTPUT" || true'
+        run: '[ "$(TZ=Asia/Kolkata date +%Y%m%d)" -le 20261225 ] && echo go=1 >> "$GITHUB_OUTPUT" || true'
       - uses: actions/checkout@v4
         if: steps.open.outputs.go
         with:
