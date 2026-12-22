@@ -19,9 +19,9 @@ Science*, cleaned up so classmates can follow along. Every student gets differen
 | GA4 | Done | Peer review of GA3 faces and a live team game, both on the exam page, so there's no code here |
 | [GA5](GA5/README.md) | Done | One Vercel app (RAG + safety router), Ollama/FAISS ranking, ball tracker, poster peer review |
 | ROE | Done | A timed maze game with the questions inside it, played on the exam page, so there's no code |
-| [GA6](GA6/README.md) | In progress | Funny Singing Review on the exam page; an unattended agent for the night chart question |
+| [GA6](GA6/README.md) | Done | Unattended night-chart agent; HTML ad, data poster and animation prompt; audio and peer reviews on the exam page |
 | [GA7](GA7/README.md) | Done | Cloudflare Workers + page, Hugging Face Spaces, fixed notes API, offline JWT/CVSS/MCP/Juice Shop answers |
-| [Project 2](PROJECT2/README.md) | In progress | Telegram bot: attendance tool, overnight agent, notes on the participation guesses and group games |
+| [Project 2](PROJECT2/README.md) | Done | Telegram bot: attendance tool, always-on overnight agent (incl. Agent Relay), participation guesses, group games |
 
 ## What's deployed where
 
@@ -37,9 +37,10 @@ Science*, cleaned up so classmates can follow along. Every student gets differen
 | GA3 | 6, 7 | `zapata_face.glb`, `morph.mp4` | Raw GitHub URL | `GA3/06`, `GA3/07` |
 | GA5 | 1 | `POST /query` (RAG over the 50-passage knowledge base) | Vercel | `GA5/ga5-api` |
 | GA5 | 4 | `POST /classify` (agent-harness safety router) | Vercel | `GA5/ga5-api` |
+| GA6 | 2 | Night chart watcher (laptop + GitHub Actions backup) publishing `report.json` permalinks | [tds-ga6-night-chart](https://github.com/aryasm13/tds-ga6-night-chart) | `GA6/02` |
 | GA7 | 2, 3, 7 | Mean API, `tds-code` page, fixed notes API | Cloudflare Workers | `GA7/02`, `GA7/03`, `GA7/07` |
 | GA7 | 4 | Static Space + Gradio `calc` Space | Hugging Face Spaces | `GA7/04` |
-| GA6 | 2 | Night chart watcher (runs on my laptop) publishing `report.json` permalinks | [tds-ga6-night-chart](https://github.com/aryasm13/tds-ga6-night-chart) | `GA6/02` |
+| P2 | Agent tasks | Telegram agent in chained ~5.5 h runs | GitHub Actions ([tds-p2-agent](https://github.com/aryasm13/tds-p2-agent)) | `PROJECT2/agent` |
 
 Each assignment's README has the exact deploy steps and the environment variables it needs.
 
@@ -66,7 +67,9 @@ Each assignment's README has the exact deploy steps and the environment variable
 │   ├── 04/                           Q4  offline tools to replay graded cases
 │   └── ga5-api/                      Q1 /query and Q4 /classify in one FastAPI app (Vercel)
 ├── GA6/
-│   └── 02/                           Q2  night chart agent: watcher, Playwright capture, parser, publisher, mocks
+│   ├── 02/                           Q2  night chart agent: watcher, Playwright capture, parser, publisher, mocks
+│   ├── 03/ 04/                       Q3  CSS-only HTML ad, Q4 SHRUG pollution poster + DuckDB check
+│   └── 05/                           Q5  < 1 KB prompt for a canvas animation
 ├── GA7/
 │   ├── 02/ 03/ 07/                   Q2 mean API, Q3 page, Q7 fixed notes API (Cloudflare)
 │   ├── 04/                           Q4  static + Gradio Spaces
@@ -100,9 +103,10 @@ run without arguments. If `uv` is not on your PATH, use `python -m uv run ...` i
 
 ## Setting AIPIPE_TOKEN
 
-GA0 Q5/Q11, GA1 Q15, GA2 Q9, the GA3 agents and GA5 Q1 call an LLM through [AI Pipe](https://aipipe.org/). They read
+GA0 Q5/Q11, GA1 Q15, GA2 Q9, the GA3 agents, GA5 Q1 and the Project 2 agent call an LLM through [AI Pipe](https://aipipe.org/). They read
 the token **only** from an environment variable (`AIPIPE_TOKEN`, or `AI_API_KEY` for the GA3 agents), so never
-paste it into code or commit it. On Vercel and Render, add it under the project's **Environment Variables**.
+paste it into code or commit it. On Vercel and Render, add it under the project's **Environment Variables**;
+on GitHub Actions, add it as a repository secret.
 
 Windows PowerShell (current terminal session):
 
