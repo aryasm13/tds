@@ -46,3 +46,6 @@ GA7/tools/ga7.local.mjs
 GA7/tools/questions.txt
 GA7/tools/node_modules/
 GA7/tools/package*.json
+
+# GA8 deploy worker holds real attest keys - keep private until scrubbed
+GA8/deploy/
